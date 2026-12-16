@@ -133,7 +133,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
  getFirestore,doc,getDoc,collection,addDoc,getDocs,
- query,orderBy,limit,serverTimestamp,writeBatch,updateDoc
+ query,orderBy,limit,serverTimestamp,writeBatch,updateDoc,runTransaction
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 /* CONFIGURAÇÃO FIREBASE DO PROJETO EXISTENTE */
@@ -160,7 +160,8 @@ const modulos=[
  {id:"fiscal",nome:"Validação fiscal"},
  {id:"financeiro",nome:"Contas a pagar"},
  {id:"cadastros",nome:"Cadastros"},
- {id:"gestao",nome:"Gestão e melhorias"}
+ {id:"gestao",nome:"Gestão e melhorias"},
+ {id:"estoque",nome:"Almoxarifado e ferramentarias"}
 ];
 
 const campos={
@@ -259,6 +260,7 @@ function normalizar(v){
 }
 function admin(){return perfil?.perfil==="ADMIN_MASTER"}
 function temAcesso(id){
+ if(id==="estoque") return admin() || (Array.isArray(perfil?.modulos) && (perfil.modulos.includes("recebimentos") || perfil.modulos.includes("gestao")));
  return admin()||(Array.isArray(perfil?.modulos)&&perfil.modulos.includes(id));
 }
 function erro(e){
@@ -344,6 +346,7 @@ async function abrirModulo(){
   return;
  }
  if(moduloAtual==="cadastros"){mostrarCadastros();return}
+ if(moduloAtual==="estoque"){await mostrarEstoque();return}
  await mostrarModuloDados(m);
 }
 
@@ -805,6 +808,96 @@ async function mostrarOutros(){
   };
  }catch(e){area.innerHTML=`<div class="panel danger">${escapar(erro(e))}</div>`}
 }
+
+/* ALMOXARIFADO CENTRAL, FERRAMENTARIAS, MOVIMENTACOES E INVENTARIOS
+   Saldo atualizado por transacao Firestore para evitar concorrencia simples. */
+let estoqueLocais=[], estoqueItens=[], estoqueAba="saldo";
+const colecao=(nome)=>collection(db,nome);
+async function buscarDocs(nome){const s=await getDocs(colecao(nome));return s.docs.map(d=>({id:d.id,...d.data()}));}
+async function garantirAlmoxarifado(){
+ let locais=await buscarDocs("almoxarifados");
+ if(!locais.some(x=>x.tipo==="CENTRAL")){
+  await addDoc(colecao("almoxarifados"),{nome:"Almoxarifado Central",tipo:"CENTRAL",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});
+  locais=await buscarDocs("almoxarifados");
+ }
+ return locais;
+}
+async function mostrarEstoque(){
+ try{
+  [estoqueLocais,estoqueItens]=await Promise.all([garantirAlmoxarifado(),buscarDocs("cadastros")]);
+  estoqueItens=estoqueItens.filter(x=>x.tipo==="ITEM"&&x.ativo!==false);
+  el("content").innerHTML=`<h2>Almoxarifado Central</h2><p class="muted">Controle de saldo, entradas, saídas, transferências e inventários por local.</p>
+  <div class="note">O recebimento de uma compra só deve gerar entrada após conferência e aceite. Nesta versão, registre a entrada aceita nesta tela, informando o documento de recebimento. Não há integração automática com os formulários antigos de pedido/recebimento, que ainda não possuem linhas detalhadas por item.</div>
+  <div class="tabs">
+   <button data-estab="saldo" class="${estoqueAba==='saldo'?'active':''}">Saldos</button>
+   <button data-estab="locais" class="${estoqueAba==='locais'?'active':''}">Ferramentarias</button>
+   <button data-estab="mov" class="${estoqueAba==='mov'?'active':''}">Movimentações</button>
+   <button data-estab="inv" class="${estoqueAba==='inv'?'active':''}">Inventários</button>
+   <button data-estab="rel" class="${estoqueAba==='rel'?'active':''}">Relatórios</button>
+  </div><div id="areaEstoque"></div>`;
+  document.querySelectorAll('[data-estab]').forEach(b=>b.onclick=()=>{estoqueAba=b.dataset.estab;mostrarEstoque()});
+  if(estoqueAba==='saldo')await telaSaldos();
+  if(estoqueAba==='locais')telaLocais();
+  if(estoqueAba==='mov')telaMovimentacao();
+  if(estoqueAba==='inv')await telaInventarios();
+  if(estoqueAba==='rel')await telaRelatorios();
+ }catch(e){el('content').innerHTML=`<div class="panel danger">Falha ao abrir estoque: ${escapar(erro(e))}</div>`}
+}
+function opcoesLocais(){return estoqueLocais.filter(x=>x.ativo!==false).map(x=>`<option value="${escapar(x.id)}">${escapar(x.nome)}</option>`).join('')}
+function opcoesItens(){return estoqueItens.map(x=>`<option value="${escapar(x.id)}">${escapar((x.codigo?x.codigo+' — ':'')+x.nome)} (${escapar(x.unidade||'UN')})</option>`).join('')}
+async function telaSaldos(){
+ const saldos=await buscarDocs('estoque_saldos');
+ const linhas=saldos.filter(x=>Number(x.quantidade||0)!==0);
+ el('areaEstoque').innerHTML=`<div class="panel"><div class="panel-head"><h3>Posição de estoque</h3><input id="filtroSaldo" placeholder="Buscar item ou local" style="max-width:260px"></div><div class="table-wrap"><table><thead><tr><th>Local</th><th>Código</th><th>Item</th><th>Saldo</th><th>Unidade</th><th>Atualizado</th></tr></thead><tbody id="tbSaldos">${linhas.length?linhas.map(x=>`<tr><td>${escapar(estoqueLocais.find(l=>l.id===x.localId)?.nome||x.localNome||'—')}</td><td>${escapar(x.itemCodigo||'—')}</td><td>${escapar(x.itemNome||'—')}</td><td><b>${Number(x.quantidade||0)}</b></td><td>${escapar(x.unidade||'UN')}</td><td>${x.atualizadoEm?.toDate?x.atualizadoEm.toDate().toLocaleString('pt-BR'):'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Nenhum saldo registrado.</td></tr>'}</tbody></table></div></div>`;
+ el('filtroSaldo').oninput=e=>{const t=e.target.value.toLowerCase();document.querySelectorAll('#tbSaldos tr').forEach(tr=>tr.style.display=tr.innerText.toLowerCase().includes(t)?'':'none')};
+}
+function telaLocais(){
+ const locais=estoqueLocais;
+ el('areaEstoque').innerHTML=`<div class="panel"><h3>Almoxarifado central e ferramentarias</h3><form id="formLocal" class="toolbar"><input name="nome" placeholder="Nome da nova ferramentaria" required><button class="primary">Adicionar ferramentaria</button></form><p class="muted">O almoxarifado central é criado automaticamente. Ferramentarias podem ser adicionadas e renomeadas sem perder o histórico.</p><div class="table-wrap"><table><thead><tr><th>Nome</th><th>Tipo</th><th>Situação</th><th>Ação</th></tr></thead><tbody>${locais.map(l=>`<tr><td>${escapar(l.nome)}</td><td>${l.tipo==='CENTRAL'?'Central':'Ferramentaria'}</td><td>${l.ativo===false?'Inativa':'Ativa'}</td><td>${l.tipo==='CENTRAL'?'—':`<button class="secondary" data-renomear="${l.id}">Renomear</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
+ el('formLocal').onsubmit=async e=>{e.preventDefault();const nome=new FormData(e.currentTarget).get('nome').trim();if(!nome)return;try{await addDoc(colecao('almoxarifados'),{nome,tipo:'FERRAMENTARIA',ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});await mostrarEstoque()}catch(err){alert(erro(err))}};
+ document.querySelectorAll('[data-renomear]').forEach(b=>b.onclick=async()=>{const l=locais.find(x=>x.id===b.dataset.renomear);const nome=prompt('Novo nome da ferramentaria:',l.nome);if(!nome?.trim())return;try{await updateDoc(doc(db,'almoxarifados',l.id),{nome:nome.trim(),atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});await mostrarEstoque()}catch(e){alert(erro(e))}});
+}
+function telaMovimentacao(){
+ el('areaEstoque').innerHTML=`<div class="panel"><h3>Registrar movimentação</h3><form id="formMov"><div class="form-grid">
+ <div><label>Tipo de movimentação</label><select name="tipo" id="tipoMov"><option value="ENTRADA_COMPRA">Entrada de compra aceita</option><option value="ENTRADA_MANUAL">Entrada manual</option><option value="SAIDA_USO">Saída para uso</option><option value="TRANSFERENCIA">Transferência entre locais</option></select></div>
+ <div><label>Item do catálogo</label><select name="itemId" required><option value="">Selecione</option>${opcoesItens()}</select></div>
+ <div><label>Quantidade</label><input name="quantidade" type="number" min="0.0001" step="any" required></div>
+ <div><label>Local de origem / destino da entrada</label><select name="localId" required><option value="">Selecione</option>${opcoesLocais()}</select></div>
+ <div id="destinoWrap" class="hidden"><label>Local de destino da transferência</label><select name="destinoId"><option value="">Selecione</option>${opcoesLocais()}</select></div>
+ <div><label>Documento de referência (pedido/recebimento)</label><input name="documentoId" placeholder="Ex.: REC-2026-000001"></div>
+ <div class="full"><label>Motivo / observação</label><textarea name="motivo" placeholder="Informe a justificativa ou referência da movimentação"></textarea></div>
+ </div><div class="actions"><button class="primary">Confirmar movimentação</button></div><div id="msgMov" class="message"></div></form></div>`;
+ el('tipoMov').onchange=e=>{el('destinoWrap').classList.toggle('hidden',e.target.value!=='TRANSFERENCIA');el('formMov').elements.destinoId.required=e.target.value==='TRANSFERENCIA'};
+ el('formMov').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,b=form.querySelector('button[type="submit"]')||form.querySelector('button.primary');b.disabled=true;const d=Object.fromEntries(new FormData(form).entries());d.quantidade=Number(d.quantidade);const item=estoqueItens.find(x=>x.id===d.itemId);const local=estoqueLocais.find(x=>x.id===d.localId);const destino=estoqueLocais.find(x=>x.id===d.destinoId);try{
+  if(!item||!local)throw new Error('Selecione item e local válidos.');if(d.tipo==='TRANSFERENCIA'&&(!destino||destino.id===local.id))throw new Error('Escolha um local de destino diferente da origem.');
+  const origemRef=doc(db,'estoque_saldos',d.localId+'_'+d.itemId);const destinoRef=d.tipo==='TRANSFERENCIA'?doc(db,'estoque_saldos',d.destinoId+'_'+d.itemId):null;const movRef=doc(colecao('estoque_movimentacoes'));
+  await runTransaction(db,async tx=>{const os=await tx.get(origemRef);const ds=destinoRef?await tx.get(destinoRef):null;const atual=os.exists()?Number(os.data().quantidade||0):0;let novo=atual;
+   if(d.tipo==='SAIDA_USO'||d.tipo==='TRANSFERENCIA'){if(atual<d.quantidade)throw new Error('Saldo insuficiente no local de origem.');novo=atual-d.quantidade;}
+   else novo=atual+d.quantidade;
+   tx.set(origemRef,{localId:local.id,localNome:local.nome,itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:novo,atualizadoEm:serverTimestamp()},{merge:true});
+   if(destinoRef){const saldoDestino=ds.exists()?Number(ds.data().quantidade||0):0;tx.set(destinoRef,{localId:destino.id,localNome:destino.nome,itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:saldoDestino+d.quantidade,atualizadoEm:serverTimestamp()},{merge:true});}
+   tx.set(movRef,{tipo:d.tipo,itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:d.quantidade,localId:local.id,localNome:local.nome,destinoId:destino?.id||null,destinoNome:destino?.nome||null,documentoId:d.documentoId||'',motivo:d.motivo||'',responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});
+  });form.reset();el('msgMov').textContent='Movimentação registrada e saldo atualizado.';el('msgMov').className='message success';
+ }catch(err){el('msgMov').textContent=erro(err);el('msgMov').className='message danger'}finally{b.disabled=false}};
+}
+async function telaInventarios(){
+ const inv=await buscarDocs('inventarios');
+ el('areaEstoque').innerHTML=`<div class="panel"><div class="panel-head"><h3>Inventários semanais</h3><button class="primary" id="novoInv">Abrir inventário</button></div><p class="muted">Registre a contagem física por local. O encerramento compara contagem e saldo do sistema e registra ajuste com justificativa.</p><div class="table-wrap"><table><thead><tr><th>Local</th><th>Data</th><th>Status</th><th>Responsável</th><th>Ação</th></tr></thead><tbody>${inv.length?inv.map(x=>`<tr><td>${escapar(estoqueLocais.find(l=>l.id===x.localId)?.nome||'—')}</td><td>${escapar(x.data||'')}</td><td>${escapar(x.status||'Aberto')}</td><td>${escapar(x.responsavelEmail||'')}</td><td><button class="secondary" data-contar="${x.id}">Contar / consultar</button></td></tr>`).join(''):'<tr><td colspan="5" class="empty">Nenhum inventário cadastrado.</td></tr>'}</tbody></table></div></div><div id="areaContagem"></div>`;
+ el('novoInv').onclick=async()=>{const localId=prompt('Informe o ID do local para abrir inventário:\n'+estoqueLocais.map(l=>l.nome+' = '+l.id).join('\n'));if(!localId)return;if(!estoqueLocais.some(l=>l.id===localId))return alert('ID de local não encontrado.');try{await addDoc(colecao('inventarios'),{localId,data:new Date().toISOString().slice(0,10),status:'ABERTO',responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});await mostrarEstoque()}catch(e){alert(erro(e))}};
+ document.querySelectorAll('[data-contar]').forEach(b=>b.onclick=()=>abrirContagem(b.dataset.contar));
+}
+async function abrirContagem(inventarioId){
+ const invSnap=await getDoc(doc(db,'inventarios',inventarioId));if(!invSnap.exists())return;const inv=invSnap.data();const local=estoqueLocais.find(l=>l.id===inv.localId);const saldos=(await buscarDocs('estoque_saldos')).filter(x=>x.localId===inv.localId&&Number(x.quantidade||0)!==0);
+ const area=el('areaContagem');area.innerHTML=`<div class="panel"><h3>Contagem física — ${escapar(local?.nome||'Local')}</h3><form id="formContagem"><div class="table-wrap"><table><thead><tr><th>Item</th><th>Saldo sistema</th><th>Contagem física</th><th>Justificativa de divergência</th></tr></thead><tbody>${saldos.map(x=>`<tr><td>${escapar(x.itemNome)}</td><td>${Number(x.quantidade||0)}</td><td><input type="number" min="0" step="any" name="q_${x.itemId}" required value="${Number(x.quantidade||0)}" style="min-width:100px"></td><td><input name="j_${x.itemId}" placeholder="Motivo se houver diferença"></td></tr>`).join('')}</tbody></table></div><div class="actions"><button class="primary">Salvar contagem e ajustar diferenças</button></div><p class="muted">O ajuste gera movimentação rastreável. Faça a contagem física antes de salvar.</p></form></div>`;
+ el('formContagem').onsubmit=async e=>{e.preventDefault();if(inv.status==='FECHADO')return alert('Inventário já encerrado.');const fd=new FormData(e.currentTarget);try{for(const x of saldos){const contado=Number(fd.get('q_'+x.itemId));const diferenca=contado-Number(x.quantidade||0);const justificativa=String(fd.get('j_'+x.itemId)||'').trim();if(diferenca!==0&&!justificativa)throw new Error('Justifique todas as divergências antes de encerrar.');const saldoRef=doc(db,'estoque_saldos',inv.localId+'_'+x.itemId);const movRef=doc(colecao('estoque_movimentacoes'));await runTransaction(db,async tx=>{const atual=await tx.get(saldoRef);if(!atual.exists())throw new Error('Saldo do item não encontrado.');tx.update(saldoRef,{quantidade:contado,atualizadoEm:serverTimestamp()});tx.set(movRef,{tipo:'AJUSTE_INVENTARIO',inventarioId,itemId:x.itemId,itemNome:x.itemNome,quantidade:Math.abs(diferenca),diferenca,localId:inv.localId,localNome:local?.nome||'',motivo:justificativa||'Contagem sem divergência',responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});});await addDoc(colecao('inventario_itens'),{inventarioId,itemId:x.itemId,itemNome:x.itemNome,saldoSistema:Number(x.quantidade||0),quantidadeContada:contado,diferenca,justificativa,conferidoPor:usuario.uid,conferidoPorEmail:usuario.email,conferidoEm:serverTimestamp()});}await updateDoc(doc(db,'inventarios',inventarioId),{status:'FECHADO',fechadoEm:serverTimestamp(),fechadoPor:usuario.uid,fechadoPorEmail:usuario.email});alert('Inventário encerrado e ajustes registrados.');await mostrarEstoque()}catch(err){alert(erro(err))}};
+}
+async function telaRelatorios(){
+ const [saldos,movs,ivs]=await Promise.all([buscarDocs('estoque_saldos'),buscarDocs('estoque_movimentacoes'),buscarDocs('inventarios')]);
+ el('areaEstoque').innerHTML=`<div class="grid"><div class="card"><span class="muted">Itens com saldo</span><div class="number">${saldos.filter(x=>Number(x.quantidade)>0).length}</div></div><div class="card"><span class="muted">Movimentações</span><div class="number">${movs.length}</div></div><div class="card"><span class="muted">Inventários</span><div class="number">${ivs.length}</div></div><div class="card"><span class="muted">Locais ativos</span><div class="number">${estoqueLocais.filter(x=>x.ativo!==false).length}</div></div></div><div class="panel"><h3>Exportação de posição de estoque</h3><button class="primary" id="exportarSaldo">Baixar CSV de saldos</button> <button class="secondary" id="exportarMov">Baixar CSV de movimentações</button></div>`;
+ el('exportarSaldo').onclick=()=>baixarCSV('estoque_saldos.csv',saldos);el('exportarMov').onclick=()=>baixarCSV('estoque_movimentacoes.csv',movs);
+}
+function baixarCSV(nome,linhas){if(!linhas.length)return alert('Não há dados para exportar.');const chaves=[...new Set(linhas.flatMap(x=>Object.keys(x)))];const csv=[chaves.join(';'),...linhas.map(x=>chaves.map(k=>'"'+String(x[k]??'').replace(/"/g,'""')+'"').join(';'))].join('\r\n');const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=nome;a.click();URL.revokeObjectURL(url)}
+
 </script>
 </body>
 </html>
