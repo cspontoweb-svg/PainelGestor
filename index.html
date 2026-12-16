@@ -67,6 +67,12 @@ th{background:#f7f8fa}
 .tabs button.active{background:var(--dark);color:white}
 .note{background:#fff7ed;border:1px solid #fed7aa;padding:12px;border-radius:8px;font-size:13px;margin:12px 0}
 .mobile-menu{display:none}
+.chart-bars{display:flex;align-items:end;gap:12px;min-height:190px;padding:16px 8px;border-bottom:1px solid var(--line)}
+.chart-bar{flex:1;min-width:32px;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:7px;height:180px}
+.chart-bar .bar{width:min(48px,80%);background:var(--orange);border-radius:6px 6px 0 0;min-height:3px}
+.chart-bar small{font-size:11px;text-align:center;color:var(--muted);overflow-wrap:anywhere}
+.metric-alert{border-left:4px solid var(--red)}
+.row-select{width:18px;height:18px}
 @media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:700px){
  .app{grid-template-columns:1fr}
@@ -250,6 +256,7 @@ let perfil=null;
 let moduloAtual="dashboard";
 let abaCadastro="itens";
 let registros=[];
+let registrosSelecionados=new Set();
 let itens=[];
 let unidades=[];
 let criticidades=[];
@@ -348,7 +355,7 @@ function montarMenu(){
 async function abrirModulo(){
  const m=modulos.find(x=>x.id===moduloAtual);
  el("pageTitle").textContent=m?.nome||"Painel";
- if(moduloAtual==="dashboard"){mostrarDashboard();return}
+ if(moduloAtual==="dashboard"){await mostrarDashboard();return}
  if(!temAcesso(moduloAtual)){
   el("content").innerHTML="<div class='panel'>Acesso não autorizado.</div>";
   return;
@@ -358,21 +365,36 @@ async function abrirModulo(){
  await mostrarModuloDados(m);
 }
 
-function mostrarDashboard(){
- el("content").innerHTML=`
- <h2>Visão gerencial</h2>
- <p class="muted">Central de acompanhamento da Gestão Integrada.</p>
- <div class="grid">
-  <div class="card"><span class="muted">Módulos disponíveis</span><div class="number">${modulos.filter(m=>m.id!=="dashboard"&&temAcesso(m.id)).length}</div></div>
-  <div class="card"><span class="muted">Perfil de acesso</span><div class="number" style="font-size:19px">${escapar(perfil.perfil)}</div></div>
-  <div class="card"><span class="muted">Banco de dados</span><div class="number" style="font-size:19px">Firestore</div></div>
-  <div class="card"><span class="muted">Situação</span><div class="number" style="font-size:19px">Conectado</div></div>
- </div>
- <div class="panel">
-  <h3>Central de gestão</h3>
-  <p class="muted">Selecione um módulo no menu lateral para consultar ou cadastrar informações.</p>
- </div>
- <p class="muted">Versão em evolução. Valide os processos antes de utilizar em operação real.</p>`;
+async function mostrarDashboard(){
+ el("content").innerHTML=`<h2>Visão gerencial</h2><p class="muted">Painel executivo integrado: volume operacional, pendências, prazos e posição de estoque.</p>
+ <div class="panel"><div class="panel-head"><div><b>Filtros da visão</b><small class="muted"> Os indicadores respeitam o período selecionado.</small></div><div class="toolbar"><select id="periodoDash" style="width:auto"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option><option value="0">Todo o período</option></select><select id="visaoDash" style="width:auto"><option value="volume">Gráfico: volume por módulo</option><option value="status">Gráfico: situação dos registros</option></select><button class="secondary" id="atualizarDash">Atualizar</button></div></div></div>
+ <div id="indicadoresDash" class="grid"><div class="card">Carregando indicadores...</div></div>
+ <div class="grid" style="grid-template-columns: minmax(0,1.5fr) minmax(260px,1fr)"><div class="panel"><div class="panel-head"><h3 id="tituloGrafico">Volume por módulo</h3><small class="muted">Registros consultados</small></div><div id="graficoDash"></div></div><div class="panel"><h3>Alertas gerenciais</h3><div id="alertasDash">Analisando pendências...</div></div></div>
+ <div class="panel"><h3>Resumo por módulo</h3><div class="table-wrap"><table><thead><tr><th>Módulo</th><th>Registros no período</th><th>Pendências / atenção</th></tr></thead><tbody id="resumoDash"></tbody></table></div></div>`;
+ el('atualizarDash').onclick=carregarDashboardDados;el('periodoDash').onchange=carregarDashboardDados;el('visaoDash').onchange=()=>desenharDashboard(window.dadosDashboard||{});
+ await carregarDashboardDados();
+}
+async function carregarDashboardDados(){
+ const dias=Number(el('periodoDash')?.value||30);const corte=dias?Date.now()-dias*86400000:0;
+ const acessiveis=modulos.filter(m=>m.id!=='dashboard'&&m.id!=='cadastros'&&temAcesso(m.id));
+ const resultado={modulos:[],saldos:[],movs:[],periodo:dias};
+ for(const m of acessiveis){try{const docs=await buscarDocs(m.id);const filtrados=docs.filter(x=>{const d=x.criadoEm?.toDate?x.criadoEm.toDate().getTime():0;return !corte||!d||d>=corte});resultado.modulos.push({id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length});}catch(e){resultado.modulos.push({id:m.id,nome:m.nome,docs:[],total:0,erro:true})}}
+ if(temAcesso('estoque')){try{resultado.saldos=await buscarDocs('estoque_saldos');resultado.movs=await buscarDocs('estoque_movimentacoes')}catch(e){}}
+ window.dadosDashboard=resultado;desenharDashboard(resultado);
+}
+function desenharDashboard(d){
+ const todos=d.modulos.flatMap(m=>m.docs);const pendentes=todos.filter(x=>/pendente|em análise|em cotação|em andamento|atrasad|emitido|parcial/i.test(String(x.status||''))).length;
+ const hoje=new Date();hoje.setHours(0,0,0,0);const atrasados=todos.filter(x=>{const st=String(x.status||'').toLowerCase();if(/conclu|cancel|rejeit|pago|recebido/.test(st))return false;if(st.includes('atrasad'))return true;const campo=x.prazo||x.vencimento||x.dataPrevista||x.dataNecessidade||x.dataEntrega;if(!campo)return false;const dt=campo?.toDate?campo.toDate():new Date(campo+'T00:00:00');return !Number.isNaN(dt.getTime())&&dt<hoje}).length;
+ const criticos=(d.saldos||[]).filter(x=>x.estoqueMinimo!==undefined&&Number(x.quantidade||0)<=Number(x.estoqueMinimo)).length;
+ const excesso=(d.saldos||[]).filter(x=>x.estoqueMaximo!==undefined&&Number(x.quantidade||0)>Number(x.estoqueMaximo)).length;
+ const cards=[['Registros no período',todos.length],['Pendências operacionais',pendentes],['Registros atrasados',atrasados],['Itens abaixo do mínimo',criticos],['Itens acima do máximo',excesso],['Movimentações de estoque',(d.movs||[]).length]];
+ el('indicadoresDash').innerHTML=cards.map(([n,v])=>`<div class="card ${v&&(/atrasados|mínimo|máximo/i.test(n))?'metric-alert':''}"><span class="muted">${n}</span><div class="number">${v}</div></div>`).join('');
+ const tipo=el('visaoDash')?.value||'volume';let barras=[];
+ if(tipo==='volume'){barras=d.modulos.map(m=>({nome:m.nome.replace(' de compra','').replace('Validação ','Fiscal'),valor:m.total}));el('tituloGrafico').textContent='Volume de registros por módulo'}
+ else{const grupos={Concluídos:0,Em andamento:0,Pendentes:0,Atrasados:0,Outros:0};todos.forEach(x=>{const st=String(x.status||'').toLowerCase();if(st.includes('conclu'))grupos.Concluídos++;else if(st.includes('atras'))grupos.Atrasados++;else if(st.includes('pend')||st.includes('análise')||st.includes('cotação'))grupos.Pendentes++;else if(st.includes('andamento')||st.includes('emitido')||st.includes('parcial'))grupos['Em andamento']++;else grupos.Outros++});barras=Object.entries(grupos).map(([nome,valor])=>({nome,valor}));el('tituloGrafico').textContent='Distribuição por situação'}
+ const max=Math.max(1,...barras.map(x=>x.valor));el('graficoDash').innerHTML=`<div class="chart-bars">${barras.map(x=>`<div class="chart-bar"><b>${x.valor}</b><div class="bar" style="height:${Math.max(3,x.valor/max*145)}px"></div><small>${escapar(x.nome)}</small></div>`).join('')}</div>`;
+ const alertas=[];if(atrasados)alertas.push(`<div class="note metric-alert"><b>${atrasados} registros atrasados</b><br>Verifique prazos e responsáveis nos módulos.</div>`);if(pendentes)alertas.push(`<div class="note"><b>${pendentes} registros pendentes ou em andamento</b><br>Acompanhe as próximas ações.</div>`);if(criticos)alertas.push(`<div class="note metric-alert"><b>${criticos} saldos no mínimo ou abaixo dele</b><br>Planeje reposição de materiais.</div>`);if(excesso)alertas.push(`<div class="note"><b>${excesso} saldos acima do máximo</b><br>Avalie excesso e capital imobilizado.</div>`);el('alertasDash').innerHTML=alertas.join('')||'<p class="success">Nenhum alerta identificado nos dados consultados.</p>';
+ el('resumoDash').innerHTML=d.modulos.map(m=>{const p=m.docs.filter(x=>/pendente|em análise|em cotação|em andamento|atrasad|emitido|parcial/i.test(String(x.status||''))).length;return `<tr><td>${escapar(m.nome)}</td><td>${m.total}</td><td>${p}</td></tr>`}).join('')||'<tr><td colspan="3" class="empty">Sem dados disponíveis.</td></tr>';
 }
 
 /* CADASTROS COMPARTILHADOS */
@@ -431,6 +453,8 @@ async function mostrarModuloDados(modulo){
    <div><h2>${modulo.nome}</h2><small class="muted">Registros do módulo.</small></div>
    <div class="toolbar">
     <input id="filtroTabela" placeholder="Pesquisar registros...">
+    <button class="secondary" id="selecionarVisiveis">Selecionar todos</button>
+    <button class="secondary danger" id="excluirSelecionados" disabled>Excluir selecionados (0)</button>
     <button class="primary" id="novoRegistro">+ Novo registro</button>
    </div>
   </div>
@@ -452,7 +476,10 @@ async function mostrarModuloDados(modulo){
 
  el("novoRegistro").onclick=()=>el("painelFormulario").classList.remove("hidden");
  el("cancelarRegistro").onclick=()=>el("painelFormulario").classList.add("hidden");
+ registrosSelecionados.clear();
  el("filtroTabela").oninput=desenharTabela;
+ el("selecionarVisiveis").onclick=()=>{const ids=registrosFiltrados().map(r=>r.id);const todos=ids.every(id=>registrosSelecionados.has(id));ids.forEach(id=>todos?registrosSelecionados.delete(id):registrosSelecionados.add(id));desenharTabela()};
+ el("excluirSelecionados").onclick=excluirRegistrosSelecionados;
 
  if(modulo.id==="requisicoes"){
   el("campoItem").addEventListener("change",preencherItem);
@@ -511,9 +538,9 @@ async function carregarRegistros(modulo){
  try{
   let snap;
   try{
-   snap=await getDocs(query(collection(db,modulo.id),orderBy("criadoEm","desc"),limit(200)));
+   snap=await getDocs(query(collection(db,modulo.id),orderBy("criadoEm","desc")));
   }catch{
-   snap=await getDocs(query(collection(db,modulo.id),limit(200)));
+   snap=await getDocs(collection(db,modulo.id));
   }
   registros=snap.docs.map(d=>({id:d.id,...d.data()}));
   desenharTabela();
@@ -522,15 +549,19 @@ async function carregarRegistros(modulo){
  }
 }
 
+function registrosFiltrados(){const termo=(el("filtroTabela")?.value||"").toLowerCase();return registros.filter(r=>JSON.stringify(r).toLowerCase().includes(termo));}
 function desenharTabela(){
- const lista=campos[moduloAtual]||[];
- const visiveis=lista.slice(0,5);
- const termo=(el("filtroTabela")?.value||"").toLowerCase();
- const filtrados=registros.filter(r=>JSON.stringify(r).toLowerCase().includes(termo));
- el("cabecalhoTabela").innerHTML=`<tr>${visiveis.map(f=>`<th>${f[1]}</th>`).join("")}<th>ID do registro</th></tr>`;
- el("corpoTabela").innerHTML=filtrados.length?filtrados.map(r=>
-  `<tr>${visiveis.map(f=>`<td>${escapar(r[f[0]])}</td>`).join("")}<td><span class="status">${escapar(r.id.slice(0,8))}</span></td></tr>`
- ).join(""):`<tr><td class="empty" colspan="${visiveis.length+1}">Nenhum registro encontrado.</td></tr>`;
+ const lista=campos[moduloAtual]||[];const visiveis=lista.slice(0,5);const filtrados=registrosFiltrados();
+ el("cabecalhoTabela").innerHTML=`<tr><th><input class="row-select" type="checkbox" id="checkTodos" title="Selecionar todos os exibidos"></th>${visiveis.map(f=>`<th>${f[1]}</th>`).join("")}<th>ID do registro</th></tr>`;
+ el("corpoTabela").innerHTML=filtrados.length?filtrados.map(r=>`<tr><td><input class="row-select" type="checkbox" data-registro="${escapar(r.id)}" ${registrosSelecionados.has(r.id)?'checked':''}></td>${visiveis.map(f=>`<td>${escapar(r[f[0]])}</td>`).join("")}<td><span class="status">${escapar(r.id.slice(0,8))}</span></td></tr>`).join(""):`<tr><td class="empty" colspan="${visiveis.length+2}">Nenhum registro encontrado.</td></tr>`;
+ el('checkTodos').checked=filtrados.length>0&&filtrados.every(r=>registrosSelecionados.has(r.id));el('checkTodos').onchange=e=>{filtrados.forEach(r=>e.target.checked?registrosSelecionados.add(r.id):registrosSelecionados.delete(r.id));desenharTabela()};
+ document.querySelectorAll('[data-registro]').forEach(c=>c.onchange=()=>{c.checked?registrosSelecionados.add(c.dataset.registro):registrosSelecionados.delete(c.dataset.registro);atualizarBotaoExcluir()});atualizarBotaoExcluir();
+}
+function atualizarBotaoExcluir(){const b=el('excluirSelecionados');if(!b)return;b.disabled=!admin()||registrosSelecionados.size===0;b.textContent=`Excluir selecionados (${registrosSelecionados.size})`;b.title=admin()?'Exclusão permanente':'Somente ADMIN_MASTER pode excluir';}
+async function excluirRegistrosSelecionados(){
+ if(!admin())return alert('Somente ADMIN_MASTER pode excluir registros.');const ids=[...registrosSelecionados];if(!ids.length)return;
+ const ok=confirm(`Confirma excluir permanentemente ${ids.length} registro(s) do módulo ${moduloAtual}? Esta ação não pode ser desfeita. O histórico relacionado não será apagado automaticamente.`);if(!ok)return;
+ const b=el('excluirSelecionados');b.disabled=true;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,moduloAtual,id)));await lote.commit();}registrosSelecionados.clear();await carregarRegistros({id:moduloAtual});alert(`${ids.length} registro(s) excluído(s).`)}catch(e){alert('Não foi possível concluir a exclusão: '+erro(e));b.disabled=false;atualizarBotaoExcluir()}
 }
 
 /* MÓDULO CADASTRO GERAL — BASE ÚNICA E PADRONIZADA */
@@ -562,11 +593,11 @@ async function mostrarCadastros(){
 function mostrarItens(){
  el("areaCadastro").innerHTML=`<div class="panel">
   <div class="panel-head"><div><h3>Catálogo mestre de itens e serviços</h3><small class="muted">Estrutura padrão: Código, Item, Descrição e Categoria.</small></div>
-   <div class="toolbar"><button class="secondary" id="modeloCSV">Baixar modelo CSV</button><button class="primary" id="importarArquivo">Importar Excel / CSV</button><button class="primary" id="novoItem">+ Novo item</button></div>
+   <div class="toolbar"><button class="secondary" id="selecionarItens">Selecionar todos</button><button class="secondary" id="excluirItens" disabled>Excluir selecionados (0)</button><button class="secondary" id="modeloCSV">Baixar modelo CSV</button><button class="primary" id="importarArquivo">Importar Excel / CSV</button><button class="primary" id="novoItem">+ Novo item</button></div>
   </div>
   <div class="note">Colunas reconhecidas: <b>Código | Item | Descrição | Categoria</b>. Também aceita Fabricante e Unidade como colunas complementares. A importação atualiza registros pelo Código, evitando duplicar itens.</div>
   <input id="arquivoItens" type="file" accept=".xlsx,.xls,.csv" class="hidden"><div id="mensagemImportacao" class="message"></div>
-  <div class="table-wrap"><table><thead><tr><th>Código</th><th>Item</th><th>Descrição</th><th>Categoria</th></tr></thead><tbody id="listaItensTabela"></tbody></table></div>
+  <div class="table-wrap"><table><thead><tr><th><input class="row-select" type="checkbox" id="todosItens"></th><th>Código</th><th>Item</th><th>Descrição</th><th>Categoria</th></tr></thead><tbody id="listaItensTabela"></tbody></table></div>
  </div>
  <div class="panel hidden" id="painelItem"><h3>Novo item</h3><form id="formItem"><div class="form-grid">
   <div><label>Código</label><input name="codigo" required></div><div><label>Item</label><input name="nome" required></div>
@@ -575,9 +606,14 @@ function mostrarItens(){
   <div><label>Fabricante (opcional)</label><input name="fabricante"></div>
   <div><label>Unidade padrão</label><select name="unidade"><option value="">Selecione</option>${unidades.map(x=>`<option>${escapar(x)}</option>`).join("")}</select></div>
  </div><div class="actions"><button type="button" class="secondary" id="cancelarItem">Cancelar</button><button class="primary" id="salvarItem">Salvar item</button></div><div id="mensagemItem" class="message"></div></form></div>`;
- desenharItens();el("modeloCSV").onclick=baixarModelo;el("importarArquivo").onclick=()=>el("arquivoItens").click();el("arquivoItens").onchange=importarItens;el("novoItem").onclick=abrirFormularioItem;el("cancelarItem").onclick=()=>el("painelItem").classList.add("hidden");el("formItem").onsubmit=salvarItem;
+ itensSelecionados.clear();desenharItens();el('selecionarItens').onclick=()=>{const all=itens.every(i=>itensSelecionados.has(i.id));itens.forEach(i=>all?itensSelecionados.delete(i.id):itensSelecionados.add(i.id));desenharItens()};el('excluirItens').onclick=async()=>{if(!admin())return alert('Somente ADMIN_MASTER pode excluir.');const ids=[...itensSelecionados];if(!ids.length||!confirm(`Excluir permanentemente ${ids.length} item(ns) do catálogo? Requisições antigas não serão apagadas, mas não poderão mais selecionar estes itens.`))return;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,'cadastros',id)));await lote.commit()}itensSelecionados.clear();await carregarCadastros();desenharItens();alert('Itens selecionados excluídos.')}catch(e){alert(erro(e))}};el("modeloCSV").onclick=baixarModelo;el("importarArquivo").onclick=()=>el("arquivoItens").click();el("arquivoItens").onchange=importarItens;el("novoItem").onclick=abrirFormularioItem;el("cancelarItem").onclick=()=>el("painelItem").classList.add("hidden");el("formItem").onsubmit=salvarItem;
 }
-function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;tbody.innerHTML=itens.length?itens.map(i=>`<tr><td>${escapar(i.codigo||"—")}</td><td><b>${escapar(i.nome)}</b></td><td>${escapar(i.descricao||"—")}</td><td>${escapar(i.categoria||"—")}</td></tr>`).join(""):`<tr><td colspan="4" class="empty">Nenhum item cadastrado.</td></tr>`;}
+let itensSelecionados=new Set();
+function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;tbody.innerHTML=itens.length?itens.map(i=>`<tr><td><input class="row-select" type="checkbox" data-item="${escapar(i.id)}" ${itensSelecionados.has(i.id)?'checked':''}></td><td>${escapar(i.codigo||"—")}</td><td><b>${escapar(i.nome)}</b></td><td>${escapar(i.descricao||"—")}</td><td>${escapar(i.categoria||"—")}</td></tr>`).join(""):`<tr><td colspan="5" class="empty">Nenhum item cadastrado.</td></tr>`;
+ const atualizar=()=>{const b=el('excluirItens');if(b){b.disabled=!admin()||!itensSelecionados.size;b.textContent=`Excluir selecionados (${itensSelecionados.size})`}};
+ tbody.querySelectorAll('[data-item]').forEach(c=>c.onchange=()=>{c.checked?itensSelecionados.add(c.dataset.item):itensSelecionados.delete(c.dataset.item);atualizar()});
+ const todos=el('todosItens');if(todos){todos.checked=itens.length>0&&itens.every(i=>itensSelecionados.has(i.id));todos.onchange=()=>{itens.forEach(i=>todos.checked?itensSelecionados.add(i.id):itensSelecionados.delete(i.id));desenharItens()}}atualizar();
+}
 function abrirFormularioItem(){el("formItem").reset();el("painelItem").classList.remove("hidden");}
 async function salvarItem(e){
  e.preventDefault();const form=e.currentTarget,b=el("salvarItem");b.disabled=true;
@@ -653,6 +689,7 @@ async function mostrarEstoque(){
   <div class="note">O recebimento de uma compra só deve gerar entrada após conferência e aceite. Nesta versão, registre a entrada aceita nesta tela, informando o documento de recebimento. Não há integração automática com os formulários antigos de pedido/recebimento, que ainda não possuem linhas detalhadas por item.</div>
   <div class="tabs">
    <button data-estab="saldo" class="${estoqueAba==='saldo'?'active':''}">Saldos</button>
+   <button data-estab="param" class="${estoqueAba==='param'?'active':''}">Mínimo e máximo</button>
    <button data-estab="locais" class="${estoqueAba==='locais'?'active':''}">Ferramentarias</button>
    <button data-estab="mov" class="${estoqueAba==='mov'?'active':''}">Movimentações</button>
    <button data-estab="inv" class="${estoqueAba==='inv'?'active':''}">Inventários</button>
@@ -660,6 +697,7 @@ async function mostrarEstoque(){
   </div><div id="areaEstoque"></div>`;
   document.querySelectorAll('[data-estab]').forEach(b=>b.onclick=()=>{estoqueAba=b.dataset.estab;mostrarEstoque()});
   if(estoqueAba==='saldo')await telaSaldos();
+  if(estoqueAba==='param')await telaParametrosEstoque();
   if(estoqueAba==='locais')telaLocais();
   if(estoqueAba==='mov')telaMovimentacao();
   if(estoqueAba==='inv')await telaInventarios();
@@ -669,11 +707,18 @@ async function mostrarEstoque(){
 function opcoesLocais(){return estoqueLocais.filter(x=>x.ativo!==false).map(x=>`<option value="${escapar(x.id)}">${escapar(x.nome)}</option>`).join('')}
 function opcoesItens(){return estoqueItens.map(x=>`<option value="${escapar(x.id)}">${escapar((x.codigo?x.codigo+' — ':'')+x.nome)} (${escapar(x.unidade||'UN')})</option>`).join('')}
 async function telaSaldos(){
- const saldos=await buscarDocs('estoque_saldos');
- const linhas=saldos.filter(x=>Number(x.quantidade||0)!==0);
- el('areaEstoque').innerHTML=`<div class="panel"><div class="panel-head"><h3>Posição de estoque</h3><input id="filtroSaldo" placeholder="Buscar item ou local" style="max-width:260px"></div><div class="table-wrap"><table><thead><tr><th>Local</th><th>Código</th><th>Item</th><th>Saldo</th><th>Unidade</th><th>Atualizado</th></tr></thead><tbody id="tbSaldos">${linhas.length?linhas.map(x=>`<tr><td>${escapar(estoqueLocais.find(l=>l.id===x.localId)?.nome||x.localNome||'—')}</td><td>${escapar(x.itemCodigo||'—')}</td><td>${escapar(x.itemNome||'—')}</td><td><b>${Number(x.quantidade||0)}</b></td><td>${escapar(x.unidade||'UN')}</td><td>${x.atualizadoEm?.toDate?x.atualizadoEm.toDate().toLocaleString('pt-BR'):'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Nenhum saldo registrado.</td></tr>'}</tbody></table></div></div>`;
+ const saldos=await buscarDocs('estoque_saldos');const linhas=saldos.filter(x=>Number(x.quantidade||0)!==0||x.estoqueMinimo!==undefined||x.estoqueMaximo!==undefined);
+ const abaixo=linhas.filter(x=>x.estoqueMinimo!==undefined&&Number(x.quantidade||0)<=Number(x.estoqueMinimo));const acima=linhas.filter(x=>x.estoqueMaximo!==undefined&&Number(x.quantidade||0)>Number(x.estoqueMaximo));
+ el('areaEstoque').innerHTML=`<div class="grid"><div class="card"><span class="muted">Saldos monitorados</span><div class="number">${linhas.length}</div></div><div class="card metric-alert"><span class="muted">No mínimo / abaixo</span><div class="number">${abaixo.length}</div></div><div class="card"><span class="muted">Acima do máximo</span><div class="number">${acima.length}</div></div><div class="card"><span class="muted">Saldo total em unidades</span><div class="number">${linhas.reduce((a,x)=>a+Number(x.quantidade||0),0).toLocaleString('pt-BR')}</div></div></div><div class="panel"><div class="panel-head"><h3>Posição e saúde do estoque</h3><input id="filtroSaldo" placeholder="Buscar item ou local" style="max-width:260px"></div><div class="table-wrap"><table><thead><tr><th>Local</th><th>Código</th><th>Item</th><th>Saldo</th><th>Mínimo</th><th>Máximo</th><th>Situação</th><th>Unidade</th></tr></thead><tbody id="tbSaldos">${linhas.length?linhas.map(x=>{const q=Number(x.quantidade||0),min=x.estoqueMinimo,max=x.estoqueMaximo;const st=min!==undefined&&q<=Number(min)?'REPOR':max!==undefined&&q>Number(max)?'EXCESSO':'NORMAL';return `<tr><td>${escapar(estoqueLocais.find(l=>l.id===x.localId)?.nome||x.localNome||'—')}</td><td>${escapar(x.itemCodigo||'—')}</td><td><b>${escapar(x.itemNome||'—')}</b></td><td>${q}</td><td>${min??'—'}</td><td>${max??'—'}</td><td><span class="status">${st}</span></td><td>${escapar(x.unidade||'UN')}</td></tr>`}).join(''):'<tr><td colspan="8" class="empty">Nenhum saldo ou parâmetro cadastrado.</td></tr>'}</tbody></table></div></div>`;
  el('filtroSaldo').oninput=e=>{const t=e.target.value.toLowerCase();document.querySelectorAll('#tbSaldos tr').forEach(tr=>tr.style.display=tr.innerText.toLowerCase().includes(t)?'':'none')};
 }
+async function telaParametrosEstoque(){
+ const saldos=await buscarDocs('estoque_saldos');const configurados=saldos.filter(x=>x.estoqueMinimo!==undefined||x.estoqueMaximo!==undefined);
+ el('areaEstoque').innerHTML=`<div class="panel"><h3>Política de estoque por local</h3><p class="muted">Defina níveis de reposição e capacidade desejada para cada combinação de item e almoxarifado/ferramentaria.</p><form id="formParametros"><div class="form-grid"><div><label>Local</label><select name="localId" required><option value="">Selecione</option>${opcoesLocais()}</select></div><div><label>Item do catálogo</label><select name="itemId" required><option value="">Selecione</option>${opcoesItens()}</select></div><div><label>Estoque mínimo</label><input name="estoqueMinimo" type="number" min="0" step="any" required></div><div><label>Estoque máximo</label><input name="estoqueMaximo" type="number" min="0" step="any" required></div></div><div class="actions"><button class="primary">Salvar parâmetros</button></div><div id="msgParametros" class="message"></div></form></div><div class="panel"><h3>Parâmetros cadastrados</h3><div class="table-wrap"><table><thead><tr><th>Local</th><th>Item</th><th>Saldo atual</th><th>Mínimo</th><th>Máximo</th><th>Ação</th></tr></thead><tbody>${configurados.map(x=>`<tr><td>${escapar(x.localNome||'')}</td><td>${escapar(x.itemCodigo||'')} — ${escapar(x.itemNome||'')}</td><td>${Number(x.quantidade||0)}</td><td>${x.estoqueMinimo}</td><td>${x.estoqueMaximo}</td><td><button class="secondary" data-editar-param="${escapar(x.localId+'|'+x.itemId)}">Editar</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum parâmetro definido.</td></tr>'}</tbody></table></div></div>`;
+ el('formParametros').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget).entries());d.estoqueMinimo=Number(d.estoqueMinimo);d.estoqueMaximo=Number(d.estoqueMaximo);if(d.estoqueMaximo<d.estoqueMinimo)return alert('O estoque máximo deve ser maior ou igual ao mínimo.');const item=estoqueItens.find(x=>x.id===d.itemId),local=estoqueLocais.find(x=>x.id===d.localId);const ref=doc(db,'estoque_saldos',d.localId+'_'+d.itemId);try{await runTransaction(db,async tx=>{const snap=await tx.get(ref);tx.set(ref,{localId:local.id,localNome:local.nome,itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:snap.exists()?Number(snap.data().quantidade||0):0,estoqueMinimo:d.estoqueMinimo,estoqueMaximo:d.estoqueMaximo,atualizadoEm:serverTimestamp(),parametrosAtualizadosPor:usuario.uid},{merge:true})});el('msgParametros').className='message success';el('msgParametros').textContent='Parâmetros de estoque salvos.';await telaParametrosEstoque()}catch(err){el('msgParametros').className='message danger';el('msgParametros').textContent=erro(err)}};
+ document.querySelectorAll('[data-editar-param]').forEach(b=>b.onclick=()=>{const [localId,itemId]=b.dataset.editarParam.split('|');const x=configurados.find(z=>z.localId===localId&&z.itemId===itemId);const f=el('formParametros');f.elements.localId.value=localId;f.elements.itemId.value=itemId;f.elements.estoqueMinimo.value=x.estoqueMinimo;f.elements.estoqueMaximo.value=x.estoqueMaximo;f.scrollIntoView({behavior:'smooth'})});
+}
+
 function telaLocais(){
  const locais=estoqueLocais;
  el('areaEstoque').innerHTML=`<div class="panel"><h3>Almoxarifado central e ferramentarias</h3><form id="formLocal" class="toolbar"><input name="nome" placeholder="Nome da nova ferramentaria" required><button class="primary">Adicionar ferramentaria</button></form><p class="muted">O almoxarifado central é criado automaticamente. Ferramentarias podem ser adicionadas e renomeadas sem perder o histórico.</p><div class="table-wrap"><table><thead><tr><th>Nome</th><th>Tipo</th><th>Situação</th><th>Ação</th></tr></thead><tbody>${locais.map(l=>`<tr><td>${escapar(l.nome)}</td><td>${l.tipo==='CENTRAL'?'Central':'Ferramentaria'}</td><td>${l.ativo===false?'Inativa':'Ativa'}</td><td>${l.tipo==='CENTRAL'?'—':`<button class="secondary" data-renomear="${l.id}">Renomear</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
