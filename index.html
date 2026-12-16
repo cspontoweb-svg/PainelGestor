@@ -947,7 +947,20 @@ async function telaSaldos(){
  el('filtroSaldo').oninput=e=>{const t=e.target.value.toLowerCase();document.querySelectorAll('#tbSaldos tr').forEach(tr=>tr.style.display=tr.innerText.toLowerCase().includes(t)?'':'none')};
  el('modeloEstoqueCSV').onclick=baixarModeloEstoqueCSV;
  el('importarEstoqueCSV').onclick=()=>el('arquivoEstoqueCSV').click();
- el('arquivoEstoqueCSV').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{const resultado=await importarEstoqueCSV(file);alert(`Importação concluída.\nItens cadastrados: ${resultado.itensNovos}\nSaldos atualizados: ${resultado.saldos}\nLinhas ignoradas: ${resultado.ignoradas}${resultado.erros.length?'\n\nConferir linhas: '+resultado.erros.slice(0,8).join('\n'):''}`);await mostrarEstoque()}catch(err){alert('Falha na importação: '+erro(err))}finally{e.target.value=''}};
+ el('arquivoEstoqueCSV').onchange=async e=>{
+  const file=e.target.files?.[0];
+  if(!file)return;
+  try{
+   // Fluxo em duas etapas: preparar a prévia e aguardar a confirmação.
+   // A preparação não retorna um objeto de resumo.
+   await importarEstoqueCSV(file);
+  }catch(err){
+   alert('Falha ao preparar a importação: '+erro(err));
+  }finally{
+   // Permite selecionar novamente o mesmo arquivo, se necessário.
+   e.target.value='';
+  }
+ };
 }
 function baixarModeloEstoqueCSV(){
  const cab='Descricao;Saldo_Estoque';
