@@ -101,7 +101,8 @@ th{background:#f7f8fa}
    <input id="email" type="email" required autocomplete="username">
    <label>Senha</label>
    <input id="password" type="password" required autocomplete="current-password">
-   <button class="primary" id="loginButton">Entrar no sistema</button>
+   <button class="primary" id="loginButton" type="submit">Entrar no sistema</button>
+  <div id="loginDiagnostic" class="message muted" role="status" aria-live="polite">Inicializando conexão segura...</div>
   </form>
   <div id="loginMessage" class="message danger"></div>
  </div>
@@ -132,6 +133,25 @@ th{background:#f7f8fa}
  </main>
 </section>
 
+<script>
+// Diagnóstico independente: permanece ativo mesmo se o módulo Firebase não carregar.
+window.addEventListener('error', function(event) {
+  var box = document.getElementById('loginDiagnostic');
+  if (box) box.textContent = 'Falha ao carregar o sistema: ' + (event.message || 'verifique a conexão e o Console do navegador.');
+}, true);
+window.addEventListener('unhandledrejection', function(event) {
+  var box = document.getElementById('loginDiagnostic');
+  if (box) box.textContent = 'Falha na inicialização: ' + (event.reason && event.reason.message ? event.reason.message : String(event.reason || 'erro desconhecido'));
+});
+window.addEventListener('DOMContentLoaded', function() {
+  var btn = document.getElementById('loginButton');
+  var box = document.getElementById('loginDiagnostic');
+  if (btn && box) btn.addEventListener('click', function() {
+    box.textContent = 'Clique recebido. Verificando o carregamento do módulo e a conexão...';
+  }, true);
+});
+</script>
+
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import {
@@ -141,6 +161,9 @@ import {
  getFirestore,doc,getDoc,collection,addDoc,getDocs,
  query,orderBy,limit,serverTimestamp,writeBatch,updateDoc,runTransaction
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+const diagnosticoLogin=document.getElementById("loginDiagnostic");
+if(diagnosticoLogin)diagnosticoLogin.textContent="Módulo carregado. Aguardando autenticação Firebase...";
 
 /* CONFIGURAÇÃO FIREBASE DO PROJETO EXISTENTE */
 const firebaseConfig={
@@ -291,10 +314,12 @@ el("loginForm").addEventListener("submit",async e=>{
  const b=el("loginButton");
  b.disabled=true;
  b.textContent="Validando...";
+ if(el("loginDiagnostic"))el("loginDiagnostic").textContent="Conectando ao Firebase Authentication...";
  try{
   await signInWithEmailAndPassword(auth,el("email").value.trim(),el("password").value);
  }catch(err){
   el("loginMessage").textContent=erro(err);
+  if(el("loginDiagnostic"))el("loginDiagnostic").textContent="O módulo está ativo; a autenticação retornou uma falha.";
  }finally{
   b.disabled=false;
   b.textContent="Entrar no sistema";
