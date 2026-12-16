@@ -1,437 +1,924 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel Gestor | Gestão Integrada</title>
+
 <style>
-:root{--dark:#252a31;--orange:#ed7d22;--bg:#f2f4f7;--white:#fff;--line:#e1e5e9;--text:#252a31;--muted:#68727d}
-*{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;background:var(--bg);color:var(--text)}
-button,input,select,textarea{font:inherit}
-button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:bold}
-.primary{background:var(--orange);color:white}
-.secondary{background:#edf0f3;color:var(--text)}
-.login{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--dark)}
-.login-card{background:white;width:min(420px,100%);padding:30px;border-radius:16px}
-.logo{display:flex;align-items:center;gap:12px;margin-bottom:25px}
-.logo-icon{background:var(--orange);color:white;padding:14px;border-radius:10px;font-weight:bold}
-h1{font-size:23px;margin:0 0 5px}
-h2{font-size:22px}
-h3{font-size:17px}
-.muted{color:var(--muted)}
-label{display:block;font-size:13px;font-weight:bold;margin:14px 0 6px}
-input,select,textarea{width:100%;padding:11px;border:1px solid #d5dbe1;border-radius:8px;background:white}
-.login-card button{width:100%;margin-top:20px}
-.message{font-size:13px;margin-top:12px;color:#b42318}
-.hidden{display:none!important}
-.app{min-height:100vh;display:grid;grid-template-columns:250px 1fr}
-.sidebar{background:var(--dark);color:white;padding:20px 14px;display:flex;flex-direction:column}
-.sidebar .logo{margin:0 5px 25px}
-.nav{display:grid;gap:5px}
-.nav button{background:transparent;color:#e2e6ea;text-align:left;font-weight:normal}
-.nav button:hover,.nav button.active{background:#ffffff18;border-left:3px solid var(--orange)}
-.logout{margin-top:auto}
-.main{min-width:0}
-.topbar{height:70px;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 25px}
-.content{padding:25px;max-width:1450px;margin:auto}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}
-.card,.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:18px}
-.card .number{font-size:27px;font-weight:bold;margin-top:8px}
-.panel{margin-top:16px}
-.panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap}
-.toolbar input{width:230px}
-.table-wrap{overflow:auto;margin-top:15px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{padding:12px 9px;border-bottom:1px solid var(--line);text-align:left}
-th{background:#f7f8fa}
-.empty{text-align:center;color:var(--muted);padding:28px}
-.form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:0 14px}
-.form-grid .full{grid-column:1/-1}
-.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-.status{display:inline-block;background:#edf0f3;border-radius:20px;padding:4px 9px;font-size:11px}
-.mobile-menu{display:none}
-@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:700px){
-.app{grid-template-columns:1fr}
-.sidebar{display:none;position:fixed;inset:0 auto 0 0;width:270px;z-index:10}
-.sidebar.open{display:flex}
-.mobile-menu{display:block}
-.topbar{padding:0 12px}
-.content{padding:15px}
-.form-grid{grid-template-columns:1fr}
-.form-grid .full{grid-column:auto}
-.grid{gap:8px}
-.card{padding:12px}
+:root {
+  --dark:#252a31;
+  --orange:#ed7d22;
+  --bg:#f2f4f7;
+  --white:#fff;
+  --line:#e1e5e9;
+  --text:#252a31;
+  --muted:#68727d;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  font-family:Arial,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+button,input,select,textarea { font:inherit; }
+button {
+  border:0;
+  border-radius:8px;
+  padding:11px 15px;
+  cursor:pointer;
+  font-weight:bold;
+}
+button:disabled { opacity:.6; cursor:wait; }
+.primary { background:var(--orange); color:white; }
+.secondary { background:#edf0f3; color:var(--text); }
+.login {
+  min-height:100vh;
+  display:grid;
+  place-items:center;
+  padding:20px;
+  background:var(--dark);
+}
+.login-card {
+  background:white;
+  width:min(420px,100%);
+  padding:30px;
+  border-radius:16px;
+}
+.logo {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin-bottom:25px;
+}
+.logo-icon {
+  background:var(--orange);
+  color:white;
+  padding:14px;
+  border-radius:10px;
+  font-weight:bold;
+}
+h1 { font-size:23px; margin:0 0 5px; }
+h2 { font-size:22px; }
+h3 { font-size:17px; }
+.muted { color:var(--muted); }
+label {
+  display:block;
+  font-size:13px;
+  font-weight:bold;
+  margin:14px 0 6px;
+}
+input,select,textarea {
+  width:100%;
+  padding:11px;
+  border:1px solid #d5dbe1;
+  border-radius:8px;
+  background:white;
+}
+.login-card button { width:100%; margin-top:20px; }
+.message { font-size:13px; margin-top:12px; color:#b42318; }
+.hidden { display:none!important; }
+.app {
+  min-height:100vh;
+  display:grid;
+  grid-template-columns:250px 1fr;
+}
+.sidebar {
+  background:var(--dark);
+  color:white;
+  padding:20px 14px;
+  display:flex;
+  flex-direction:column;
+}
+.sidebar .logo { margin:0 5px 25px; }
+.nav { display:grid; gap:5px; }
+.nav button {
+  background:transparent;
+  color:#e2e6ea;
+  text-align:left;
+  font-weight:normal;
+}
+.nav button:hover,.nav button.active {
+  background:#ffffff18;
+  border-left:3px solid var(--orange);
+}
+.logout { margin-top:auto; }
+.main { min-width:0; }
+.topbar {
+  height:70px;
+  background:white;
+  border-bottom:1px solid var(--line);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 25px;
+}
+.content {
+  padding:25px;
+  max-width:1450px;
+  margin:auto;
+}
+.grid {
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:14px;
+  margin:20px 0;
+}
+.card,.panel {
+  background:white;
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:18px;
+}
+.card .number {
+  font-size:27px;
+  font-weight:bold;
+  margin-top:8px;
+}
+.panel { margin-top:16px; }
+.panel-head {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+}
+.toolbar { display:flex; gap:8px; flex-wrap:wrap; }
+.toolbar input { width:230px; }
+.table-wrap { overflow:auto; margin-top:15px; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th,td {
+  padding:12px 9px;
+  border-bottom:1px solid var(--line);
+  text-align:left;
+}
+th { background:#f7f8fa; }
+.empty {
+  text-align:center;
+  color:var(--muted);
+  padding:28px;
+}
+.form-grid {
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:0 14px;
+}
+.form-grid .full { grid-column:1/-1; }
+.actions {
+  display:flex;
+  justify-content:flex-end;
+  gap:8px;
+  margin-top:18px;
+}
+.status {
+  display:inline-block;
+  background:#edf0f3;
+  border-radius:20px;
+  padding:4px 9px;
+  font-size:11px;
+}
+.mobile-menu { display:none; }
+
+@media(max-width:900px) {
+  .grid { grid-template-columns:repeat(2,1fr); }
+}
+@media(max-width:700px) {
+  .app { grid-template-columns:1fr; }
+  .sidebar {
+    display:none;
+    position:fixed;
+    inset:0 auto 0 0;
+    width:270px;
+    z-index:10;
+  }
+  .sidebar.open { display:flex; }
+  .mobile-menu { display:block; }
+  .topbar { padding:0 12px; }
+  .content { padding:15px; }
+  .form-grid { grid-template-columns:1fr; }
+  .form-grid .full { grid-column:auto; }
+  .grid { gap:8px; }
+  .card { padding:12px; }
 }
 </style>
 </head>
+
 <body>
 
 <section id="loginView" class="login">
- <div class="login-card">
-  <div class="logo">
-   <div class="logo-icon">PG</div>
-   <div><h1>Painel Gestor</h1><small class="muted">GESTÃO INTEGRADA</small></div>
+  <div class="login-card">
+    <div class="logo">
+      <div class="logo-icon">PG</div>
+      <div>
+        <h1>Painel Gestor</h1>
+        <small class="muted">GESTÃO INTEGRADA</small>
+      </div>
+    </div>
+
+    <p class="muted">Acesso restrito a usuários autorizados.</p>
+
+    <form id="loginForm">
+      <label>E-mail</label>
+      <input id="email" type="email" required autocomplete="username">
+
+      <label>Senha</label>
+      <input id="password" type="password" required autocomplete="current-password">
+
+      <button class="primary" id="loginButton" type="submit">
+        Entrar no sistema
+      </button>
+    </form>
+
+    <div id="loginMessage" class="message"></div>
   </div>
-  <p class="muted">Acesso restrito a usuários autorizados.</p>
-  <form id="loginForm">
-   <label>E-mail</label>
-   <input id="email" type="email" required autocomplete="username">
-   <label>Senha</label>
-   <input id="password" type="password" required autocomplete="current-password">
-   <button class="primary" id="loginButton">Entrar no sistema</button>
-  </form>
-  <div id="loginMessage" class="message"></div>
- </div>
 </section>
 
 <section id="appView" class="app hidden">
- <aside id="sidebar" class="sidebar">
-  <div class="logo">
-   <div class="logo-icon">PG</div>
-   <div><strong>Painel Gestor</strong><br><small>GESTÃO INTEGRADA</small></div>
-  </div>
-  <nav id="navigation" class="nav"></nav>
-  <div class="logout">
-   <small id="loggedUser"></small>
-   <button class="secondary" id="logoutButton" style="width:100%;margin-top:12px">Sair</button>
-  </div>
- </aside>
- <main class="main">
-  <header class="topbar">
-   <div style="display:flex;align-items:center;gap:12px">
-    <button class="secondary mobile-menu" id="menuButton">☰</button>
-    <strong id="pageTitle">Visão geral</strong>
-   </div>
-   <span id="userName"></span>
-  </header>
-  <div id="content" class="content"></div>
- </main>
+  <aside id="sidebar" class="sidebar">
+    <div class="logo">
+      <div class="logo-icon">PG</div>
+      <div>
+        <strong>Painel Gestor</strong><br>
+        <small>GESTÃO INTEGRADA</small>
+      </div>
+    </div>
+
+    <nav id="navigation" class="nav"></nav>
+
+    <div class="logout">
+      <small id="loggedUser"></small>
+      <button class="secondary" id="logoutButton"
+        style="width:100%;margin-top:12px">
+        Sair
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="secondary mobile-menu" id="menuButton">☰</button>
+        <strong id="pageTitle">Visão geral</strong>
+      </div>
+      <span id="userName"></span>
+    </header>
+
+    <div id="content" class="content"></div>
+  </main>
 </section>
 
 <script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+
+import { initializeApp } from
+  "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+
 import {
- getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut
+  getAuth,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
 import {
- getFirestore,doc,getDoc,collection,addDoc,getDocs,
- query,orderBy,limit,serverTimestamp
+  getFirestore,
+  doc,
+  getDoc,
+  collection,
+  addDoc,
+  getDocs,
+  query,
+  orderBy,
+  limit,
+  serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 /* CONFIGURAÇÃO FIREBASE */
-const firebaseConfig={
- apiKey:"AIzaSyD7ve0JiAzQrgoiYMHPq3dSzoZPqu4dflE",
- authDomain:"cs-gestor.firebaseapp.com",
- projectId:"cs-gestor",
- storageBucket:"cs-gestor.firebasestorage.app",
- messagingSenderId:"758724899853",
- appId:"1:758724899853:web:203556eef5e75ed7065144",
- measurementId:"G-WPJ1JQ42QG"
+
+const firebaseConfig = {
+  apiKey: "AIzaSyD7ve0JiAzQrgoiYMHPq3dSzoZPqu4dflE",
+  authDomain: "cs-gestor.firebaseapp.com",
+  projectId: "cs-gestor",
+  storageBucket: "cs-gestor.firebasestorage.app",
+  messagingSenderId: "758724899853",
+  appId: "1:758724899853:web:203556eef5e75ed7065144",
+  measurementId: "G-WPJ1JQ42QG"
 };
 
-const firebaseApp=initializeApp(firebaseConfig);
-const auth=getAuth(firebaseApp);
-const db=getFirestore(firebaseApp);
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
 
-const modules=[
- {id:"dashboard",name:"Visão geral",icon:"▦"},
- {id:"requisicoes",name:"Requisições",icon:"▤"},
- {id:"cotacoes",name:"Cotações",icon:"⇄"},
- {id:"pedidos",name:"Pedidos de compra",icon:"▣"},
- {id:"recebimentos",name:"Recebimento",icon:"⇩"},
- {id:"fiscal",name:"Validação fiscal",icon:"✓"},
- {id:"financeiro",name:"Contas a pagar",icon:"＄"},
- {id:"cadastros",name:"Cadastros",icon:"☷"},
- {id:"gestao",name:"Gestão e melhorias",icon:"⌁"}
+/* MÓDULOS */
+
+const modules = [
+  {id:"dashboard",name:"Visão geral",icon:"▦"},
+  {id:"requisicoes",name:"Requisições",icon:"▤"},
+  {id:"cotacoes",name:"Cotações",icon:"⇄"},
+  {id:"pedidos",name:"Pedidos de compra",icon:"▣"},
+  {id:"recebimentos",name:"Recebimento",icon:"⇩"},
+  {id:"fiscal",name:"Validação fiscal",icon:"✓"},
+  {id:"financeiro",name:"Contas a pagar",icon:"＄"},
+  {id:"cadastros",name:"Cadastros",icon:"☷"},
+  {id:"gestao",name:"Gestão e melhorias",icon:"⌁"}
 ];
 
-const fields={
- requisicoes:[
-  ["solicitante","Solicitante"],["setor","Setor / centro de custo"],
-  ["localEntrega","Local de entrega"],["item","Item ou serviço"],
-  ["descricao","Descrição"],["criticidade","Criticidade","select",["Baixa","Média","Alta","Urgente"]],
-  ["fabricante","Fabricante"],["unidade","Unidade"],
-  ["quantidade","Quantidade","number"],["dataNecessidade","Data necessária","date"],
-  ["status","Status","select",["Aberta","Em aprovação","Aprovada","Reprovada","Encerrada"]]
- ],
- cotacoes:[
-  ["requisicaoId","ID da requisição"],["fornecedor","Fornecedor"],
-  ["valor","Valor total","number"],["prazo","Prazo de entrega"],
-  ["condicao","Condição de pagamento"],["decisao","Justificativa da decisão"],
-  ["status","Status","select",["Em cotação","Em análise","Aprovada","Reprovada"]]
- ],
- pedidos:[
-  ["fornecedor","Fornecedor"],["numeroPedido","Número do pedido"],
-  ["descricao","Descrição"],["valor","Valor total","number"],
-  ["dataPrevista","Previsão de entrega","date"],["observacao","Observações"],
-  ["status","Status","select",["Emitido","Parcial","Recebido","Cancelado"]]
- ],
- recebimentos:[
-  ["pedidoId","ID do pedido"],["fornecedor","Fornecedor"],
-  ["dataRecebimento","Data do recebimento","date"],
-  ["quantidadePrevista","Quantidade prevista","number"],
-  ["quantidadeRecebida","Quantidade recebida","number"],
-  ["naoConformidade","Não conformidade"],["tratativa","Tratativa"],
-  ["status","Status","select",["Pendente","Parcial","Concluído","Rejeitado"]]
- ],
- fiscal:[
-  ["pedidoId","ID do pedido"],["fornecedor","Fornecedor"],
-  ["documentoFiscal","Documento fiscal"],["valorDocumento","Valor do documento","number"],
-  ["validacao","Validação","select",["Pendente","Validado","Divergente","Devolvido"]],
-  ["observacao","Observações"]
- ],
- financeiro:[
-  ["pedidoId","ID do pedido"],["fornecedor","Fornecedor"],
-  ["valor","Valor","number"],["centroCusto","Centro de custo"],
-  ["vencimento","Vencimento","date"],["condicao","Condição de pagamento"],
-  ["status","Status","select",["Pendente","Aprovado","Pago","Em correção","Rejeitado"]]
- ],
- cadastros:[
-  ["tipo","Tipo","select",["Fornecedor","Centro de custo","Unidade","Local de entrega","Categoria"]],
-  ["nome","Nome"],["documento","CNPJ / identificação"],
-  ["contato","Contato"],["email","E-mail"],["telefone","Telefone"],
-  ["observacao","Observações"]
- ],
- gestao:[
-  ["titulo","Ação / melhoria"],["problema","Problema ou oportunidade"],
-  ["metodologia","Metodologia","select",["PDCA","DMAIC","5W2H","GUT","Ishikawa 6M","Pareto","FMEA","Auditoria"]],
-  ["responsavel","Responsável"],["prazo","Prazo","date"],
-  ["prioridade","Prioridade","select",["Baixa","Média","Alta","Crítica"]],
-  ["status","Status","select",["Planejada","Em andamento","Atrasada","Concluída"]],
-  ["resultado","Resultado esperado"]
- ]
+/* CAMPOS DOS MÓDULOS */
+
+const fields = {
+
+  requisicoes: [
+    ["solicitante","Solicitante"],
+    ["setor","Setor / centro de custo"],
+    ["localEntrega","Local de entrega"],
+    ["item","Item ou serviço"],
+    ["descricao","Descrição"],
+    ["criticidade","Criticidade","select",
+      ["Baixa","Média","Alta","Urgente"]],
+    ["fabricante","Fabricante"],
+    ["unidade","Unidade"],
+    ["quantidade","Quantidade","number"],
+    ["dataNecessidade","Data necessária","date"],
+    ["status","Status","select",
+      ["Aberta","Em aprovação","Aprovada","Reprovada","Encerrada"]]
+  ],
+
+  cotacoes: [
+    ["requisicaoId","ID da requisição"],
+    ["fornecedor","Fornecedor"],
+    ["valor","Valor total","number"],
+    ["prazo","Prazo de entrega"],
+    ["condicao","Condição de pagamento"],
+    ["decisao","Justificativa da decisão"],
+    ["status","Status","select",
+      ["Em cotação","Em análise","Aprovada","Reprovada"]]
+  ],
+
+  pedidos: [
+    ["fornecedor","Fornecedor"],
+    ["numeroPedido","Número do pedido"],
+    ["descricao","Descrição"],
+    ["valor","Valor total","number"],
+    ["dataPrevista","Previsão de entrega","date"],
+    ["observacao","Observações"],
+    ["status","Status","select",
+      ["Emitido","Parcial","Recebido","Cancelado"]]
+  ],
+
+  recebimentos: [
+    ["pedidoId","ID do pedido"],
+    ["fornecedor","Fornecedor"],
+    ["dataRecebimento","Data do recebimento","date"],
+    ["quantidadePrevista","Quantidade prevista","number"],
+    ["quantidadeRecebida","Quantidade recebida","number"],
+    ["naoConformidade","Não conformidade"],
+    ["tratativa","Tratativa"],
+    ["status","Status","select",
+      ["Pendente","Parcial","Concluído","Rejeitado"]]
+  ],
+
+  fiscal: [
+    ["pedidoId","ID do pedido"],
+    ["fornecedor","Fornecedor"],
+    ["documentoFiscal","Documento fiscal"],
+    ["valorDocumento","Valor do documento","number"],
+    ["validacao","Validação","select",
+      ["Pendente","Validado","Divergente","Devolvido"]],
+    ["observacao","Observações"]
+  ],
+
+  financeiro: [
+    ["pedidoId","ID do pedido"],
+    ["fornecedor","Fornecedor"],
+    ["valor","Valor","number"],
+    ["centroCusto","Centro de custo"],
+    ["vencimento","Vencimento","date"],
+    ["condicao","Condição de pagamento"],
+    ["status","Status","select",
+      ["Pendente","Aprovado","Pago","Em correção","Rejeitado"]]
+  ],
+
+  cadastros: [
+    ["tipo","Tipo","select",
+      ["Fornecedor","Centro de custo","Unidade",
+       "Local de entrega","Categoria"]],
+    ["nome","Nome"],
+    ["documento","CNPJ / identificação"],
+    ["contato","Contato"],
+    ["email","E-mail"],
+    ["telefone","Telefone"],
+    ["observacao","Observações"]
+  ],
+
+  gestao: [
+    ["titulo","Ação / melhoria"],
+    ["problema","Problema ou oportunidade"],
+    ["metodologia","Metodologia","select",
+      ["PDCA","DMAIC","5W2H","GUT","Ishikawa 6M",
+       "Pareto","FMEA","Auditoria"]],
+    ["responsavel","Responsável"],
+    ["prazo","Prazo","date"],
+    ["prioridade","Prioridade","select",
+      ["Baixa","Média","Alta","Crítica"]],
+    ["status","Status","select",
+      ["Planejada","Em andamento","Atrasada","Concluída"]],
+    ["resultado","Resultado esperado"]
+  ]
 };
 
-let currentUser=null;
-let profile=null;
-let active="dashboard";
-let currentRows=[];
+/* ESTADO DA APLICAÇÃO */
 
-const $=id=>document.getElementById(id);
-const safe=value=>String(value??"—").replace(/[&<>"']/g,c=>({
- "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-}[c]));
+let currentUser = null;
+let profile = null;
+let active = "dashboard";
+let currentRows = [];
 
-function errorText(error){
- const code=error?.code||"";
- if(code.includes("invalid-credential")||code.includes("wrong-password")||code.includes("user-not-found"))
-  return "E-mail ou senha inválidos.";
- if(code.includes("permission-denied"))
-  return "Acesso negado. Verifique as permissões do Firestore.";
- if(code.includes("network"))
-  return "Falha de conexão. Verifique a internet.";
- return error?.message||"Falha inesperada.";
+const $ = id => document.getElementById(id);
+
+const safe = value =>
+  String(value ?? "—").replace(/[&<>"']/g, c => ({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#39;"
+  }[c]));
+
+/* TRATAMENTO DE ERROS */
+
+function errorText(error) {
+  const code = error?.code || "";
+
+  if (
+    code.includes("invalid-credential") ||
+    code.includes("wrong-password") ||
+    code.includes("user-not-found") ||
+    code.includes("invalid-login-credentials")
+  ) {
+    return "E-mail ou senha inválidos.";
+  }
+
+  if (code.includes("permission-denied")) {
+    return "Acesso negado. Verifique as permissões do Firestore.";
+  }
+
+  if (code.includes("network")) {
+    return "Falha de conexão. Verifique a internet.";
+  }
+
+  return error?.message || "Falha inesperada.";
 }
 
-function isAdmin(){return profile?.perfil==="ADMIN_MASTER";}
-function canAccess(id){
- return isAdmin() || (Array.isArray(profile?.modulos)&&profile.modulos.includes(id));
+/* PERMISSÕES */
+
+function isAdmin() {
+  return profile?.perfil === "ADMIN_MASTER";
 }
 
-function showLogin(message=""){
- $("loginView").classList.remove("hidden");
- $("appView").classList.add("hidden");
- $("loginMessage").textContent=message;
+function canAccess(id) {
+  return isAdmin() ||
+    (Array.isArray(profile?.modulos) &&
+     profile.modulos.includes(id));
 }
 
-function showApp(){
- $("loginView").classList.add("hidden");
- $("appView").classList.remove("hidden");
- $("userName").textContent=profile.nome||currentUser.email;
- $("loggedUser").textContent=currentUser.email;
- renderNavigation();
- renderPage();
+/* TELAS */
+
+function showLogin(message = "") {
+  $("loginView").classList.remove("hidden");
+  $("appView").classList.add("hidden");
+  $("loginMessage").textContent = message;
 }
 
-function renderNavigation(){
- $("navigation").innerHTML=modules
-  .filter(m=>m.id==="dashboard"||canAccess(m.id))
-  .map(m=>`<button data-module="${m.id}" class="${active===m.id?"active":""}">${m.icon} &nbsp; ${m.name}</button>`)
-  .join("");
+function showApp() {
+  $("loginView").classList.add("hidden");
+  $("appView").classList.remove("hidden");
 
- document.querySelectorAll("[data-module]").forEach(button=>{
-  button.addEventListener("click",()=>{
-   active=button.dataset.module;
-   $("sidebar").classList.remove("open");
-   renderNavigation();
-   renderPage();
+  $("userName").textContent =
+    profile.nome || currentUser.email;
+
+  $("loggedUser").textContent = currentUser.email;
+
+  renderNavigation();
+  renderPage();
+}
+
+/* NAVEGAÇÃO */
+
+function renderNavigation() {
+  $("navigation").innerHTML = modules
+    .filter(m => m.id === "dashboard" || canAccess(m.id))
+    .map(m => `
+      <button
+        data-module="${m.id}"
+        class="${active === m.id ? "active" : ""}">
+        ${m.icon} &nbsp; ${m.name}
+      </button>
+    `)
+    .join("");
+
+  document.querySelectorAll("[data-module]").forEach(button => {
+    button.addEventListener("click", () => {
+      active = button.dataset.module;
+      $("sidebar").classList.remove("open");
+      renderNavigation();
+      renderPage();
+    });
   });
- });
 }
 
-function renderPage(){
- const module=modules.find(m=>m.id===active);
- $("pageTitle").textContent=module?.name||"Painel Gestor";
+/* RENDERIZAÇÃO DAS PÁGINAS */
 
- if(active==="dashboard"){
-  $("content").innerHTML=`
-   <h2>Visão gerencial</h2>
-   <p class="muted">Central de acompanhamento da Gestão Integrada.</p>
-   <div class="grid">
-    <div class="card"><div class="muted">Módulos disponíveis</div><div class="number">${modules.filter(m=>m.id!=="dashboard"&&canAccess(m.id)).length}</div></div>
-    <div class="card"><div class="muted">Perfil de acesso</div><div class="number" style="font-size:19px">${safe(profile.perfil)}</div></div>
-    <div class="card"><div class="muted">Banco de dados</div><div class="number" style="font-size:19px">Firestore</div></div>
-    <div class="card"><div class="muted">Ambiente</div><div class="number" style="font-size:19px">Inicial</div></div>
-   </div>
-   <div class="panel"><h3>Central de gestão</h3>
-   <p class="muted">Escolha um módulo no menu lateral para consultar ou cadastrar informações.</p>
-   <span class="status">Firebase conectado</span></div>
-   <p class="muted" style="font-size:12px;margin-top:20px">Versão inicial. Utilize dados de teste até concluir a validação de segurança e dos processos.</p>`;
-  return;
- }
+function renderPage() {
+  const module = modules.find(m => m.id === active);
 
- if(!canAccess(active)){
-  $("content").innerHTML="<div class='panel'>Acesso não autorizado.</div>";
-  return;
- }
- renderModule(module);
+  $("pageTitle").textContent =
+    module?.name || "Painel Gestor";
+
+  if (active === "dashboard") {
+    $("content").innerHTML = `
+      <h2>Visão gerencial</h2>
+      <p class="muted">
+        Central de acompanhamento da Gestão Integrada.
+      </p>
+
+      <div class="grid">
+        <div class="card">
+          <div class="muted">Módulos disponíveis</div>
+          <div class="number">
+            ${modules.filter(m =>
+              m.id !== "dashboard" && canAccess(m.id)
+            ).length}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="muted">Perfil de acesso</div>
+          <div class="number" style="font-size:19px">
+            ${safe(profile.perfil)}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="muted">Banco de dados</div>
+          <div class="number" style="font-size:19px">
+            Firestore
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="muted">Ambiente</div>
+          <div class="number" style="font-size:19px">
+            Inicial
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Central de gestão</h3>
+        <p class="muted">
+          Escolha um módulo no menu lateral para consultar
+          ou cadastrar informações.
+        </p>
+        <span class="status">Firebase conectado</span>
+      </div>
+
+      <p class="muted" style="font-size:12px;margin-top:20px">
+        Versão inicial. Utilize dados de teste até concluir
+        a validação de segurança e dos processos.
+      </p>
+    `;
+    return;
+  }
+
+  if (!canAccess(active)) {
+    $("content").innerHTML =
+      "<div class='panel'>Acesso não autorizado.</div>";
+    return;
+  }
+
+  renderModule(module);
 }
 
-function buildField(field){
- const [key,label,type="text",options]=field;
- if(type==="select"){
-  return `<div><label>${safe(label)}</label><select name="${safe(key)}" required>
-   <option value="">Selecione</option>
-   ${options.map(option=>`<option value="${safe(option)}">${safe(option)}</option>`).join("")}
-  </select></div>`;
- }
- const optional=["descricao","observacao","resultado","problema","decisao","tratativa","naoConformidade"];
- return `<div><label>${safe(label)}</label><input name="${safe(key)}" type="${type}"
- ${type==="number"?'min="0" step="any"':""}
- ${optional.includes(key)?"":"required"}></div>`;
-}
+/* CAMPOS DO FORMULÁRIO */
 
-async function renderModule(module){
- const moduleFields=fields[module.id]||[];
- $("content").innerHTML=`
-  <div class="panel">
-   <div class="panel-head">
-    <div><h2>${safe(module.name)}</h2><small class="muted">Registros do banco de dados.</small></div>
-    <div class="toolbar">
-     <input id="filter" placeholder="Pesquisar registros...">
-     <button class="primary" id="newButton">+ Novo registro</button>
+function buildField(field) {
+  const [key,label,type="text",options] = field;
+
+  if (type === "select") {
+    return `
+      <div>
+        <label>${safe(label)}</label>
+        <select name="${safe(key)}" required>
+          <option value="">Selecione</option>
+          ${options.map(option => `
+            <option value="${safe(option)}">
+              ${safe(option)}
+            </option>
+          `).join("")}
+        </select>
+      </div>
+    `;
+  }
+
+  const optional = [
+    "descricao",
+    "observacao",
+    "resultado",
+    "problema",
+    "decisao",
+    "tratativa",
+    "naoConformidade"
+  ];
+
+  return `
+    <div>
+      <label>${safe(label)}</label>
+      <input
+        name="${safe(key)}"
+        type="${type}"
+        ${type === "number" ? 'min="0" step="any"' : ""}
+        ${optional.includes(key) ? "" : "required"}>
     </div>
-   </div>
-   <div class="table-wrap">
-    <table><thead id="tableHead"></thead><tbody id="tableBody"><tr><td class="empty">Carregando...</td></tr></tbody></table>
-   </div>
-  </div>
-  <div class="panel hidden" id="formPanel">
-   <h3>Novo registro</h3>
-   <form id="dataForm">
-    <div class="form-grid">${moduleFields.map(buildField).join("")}</div>
-    <div class="actions">
-     <button type="button" class="secondary" id="cancelButton">Cancelar</button>
-     <button type="submit" class="primary" id="saveButton">Salvar registro</button>
+  `;
+}
+
+/* MÓDULOS E FORMULÁRIOS */
+
+async function renderModule(module) {
+  const moduleFields = fields[module.id] || [];
+
+  $("content").innerHTML = `
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>${safe(module.name)}</h2>
+          <small class="muted">
+            Registros do banco de dados.
+          </small>
+        </div>
+
+        <div class="toolbar">
+          <input id="filter" placeholder="Pesquisar registros...">
+          <button class="primary" id="newButton">
+            + Novo registro
+          </button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead id="tableHead"></thead>
+          <tbody id="tableBody">
+            <tr>
+              <td class="empty">Carregando...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
-    <div id="formMessage" class="message"></div>
-   </form>
-  </div>`;
 
- $("newButton").onclick=()=>$("formPanel").classList.remove("hidden");
- $("cancelButton").onclick=()=>$("formPanel").classList.add("hidden");
- $("filter").oninput=renderRows;
+    <div class="panel hidden" id="formPanel">
+      <h3>Novo registro</h3>
 
- $("dataForm").onsubmit=async event=>{
+      <form id="dataForm">
+        <div class="form-grid">
+          ${moduleFields.map(buildField).join("")}
+        </div>
+
+        <div class="actions">
+          <button type="button" class="secondary" id="cancelButton">
+            Cancelar
+          </button>
+
+          <button type="submit" class="primary" id="saveButton">
+            Salvar registro
+          </button>
+        </div>
+
+        <div id="formMessage" class="message"></div>
+      </form>
+    </div>
+  `;
+
+  $("newButton").onclick = () => {
+    $("formPanel").classList.remove("hidden");
+  };
+
+  $("cancelButton").onclick = () => {
+    $("formPanel").classList.add("hidden");
+  };
+
+  $("filter").oninput = renderRows;
+
+  /*
+   * CORREÇÃO DO ERRO DO FORMULÁRIO:
+   * A referência do formulário é capturada antes
+   * da operação assíncrona. Assim, o reset não depende
+   * de event.currentTarget após o await.
+   */
+
+  $("dataForm").onsubmit = async event => {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    const button = $("saveButton");
+    const message = $("formMessage");
+
+    button.disabled = true;
+    message.textContent = "";
+
+    try {
+      const data = Object.fromEntries(
+        new FormData(form).entries()
+      );
+
+      moduleFields.forEach(f => {
+        if (f[2] === "number" && data[f[0]] !== "") {
+          data[f[0]] = Number(data[f[0]]);
+        }
+      });
+
+      await addDoc(collection(db,module.id), {
+        ...data,
+        criadoEm: serverTimestamp(),
+        criadoPor: currentUser.uid,
+        criadoPorEmail: currentUser.email
+      });
+
+      message.textContent = "Registro salvo com sucesso.";
+      message.style.color = "green";
+
+      form.reset();
+
+      await loadRows(module);
+
+    } catch (error) {
+      message.textContent = errorText(error);
+      message.style.color = "#b42318";
+
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  await loadRows(module);
+}
+
+/* CONSULTA AO FIRESTORE */
+
+async function loadRows(module) {
+  try {
+    const result = await getDocs(
+      query(
+        collection(db,module.id),
+        orderBy("criadoEm","desc"),
+        limit(200)
+      )
+    );
+
+    currentRows = result.docs.map(item => ({
+      id:item.id,
+      ...item.data()
+    }));
+
+    renderRows();
+
+  } catch (error) {
+    $("tableHead").innerHTML = "";
+    $("tableBody").innerHTML = `
+      <tr>
+        <td class="empty">${safe(errorText(error))}</td>
+      </tr>
+    `;
+  }
+}
+
+/* TABELA E PESQUISA */
+
+function renderRows() {
+  const module = modules.find(m => m.id === active);
+
+  if (!module || !fields[module.id]) return;
+
+  const moduleFields = fields[module.id];
+
+  const term = ($("filter")?.value || "").toLowerCase();
+
+  const rows = currentRows.filter(row =>
+    JSON.stringify(row).toLowerCase().includes(term)
+  );
+
+  const visibleFields = moduleFields.slice(0,5);
+
+  $("tableHead").innerHTML = `
+    <tr>
+      ${visibleFields.map(f => `
+        <th>${safe(f[1])}</th>
+      `).join("")}
+      <th>ID</th>
+    </tr>
+  `;
+
+  $("tableBody").innerHTML = rows.length
+    ? rows.map(row => `
+        <tr>
+          ${visibleFields.map(f => `
+            <td>${safe(row[f[0]])}</td>
+          `).join("")}
+          <td>
+            <span class="status">
+              ${safe(row.id.slice(0,8))}
+            </span>
+          </td>
+        </tr>
+      `).join("")
+    : `
+      <tr>
+        <td class="empty"
+          colspan="${visibleFields.length + 1}">
+          Nenhum registro encontrado.
+        </td>
+      </tr>
+    `;
+}
+
+/* LOGIN */
+
+$("loginForm").addEventListener("submit", async event => {
   event.preventDefault();
-  const button=$("saveButton");
-  button.disabled=true;
-  try{
-   const data=Object.fromEntries(new FormData(event.currentTarget).entries());
-   moduleFields.forEach(f=>{
-    if(f[2]==="number"&&data[f[0]]!=="")data[f[0]]=Number(data[f[0]]);
-   });
-   await addDoc(collection(db,module.id),{
-    ...data,
-    criadoEm:serverTimestamp(),
-    criadoPor:currentUser.uid,
-    criadoPorEmail:currentUser.email
-   });
-   $("formMessage").textContent="Registro salvo com sucesso.";
-   $("formMessage").style.color="green";
-   event.currentTarget.reset();
-   await loadRows(module);
-  }catch(error){
-   $("formMessage").textContent=errorText(error);
-  }finally{
-   button.disabled=false;
+
+  const button = $("loginButton");
+
+  button.disabled = true;
+  button.textContent = "Validando...";
+
+  try {
+    await signInWithEmailAndPassword(
+      auth,
+      $("email").value.trim(),
+      $("password").value
+    );
+
+  } catch (error) {
+    showLogin(errorText(error));
+
+  } finally {
+    button.disabled = false;
+    button.textContent = "Entrar no sistema";
   }
- };
- await loadRows(module);
-}
-
-async function loadRows(module){
- try{
-  const result=await getDocs(query(
-   collection(db,module.id),orderBy("criadoEm","desc"),limit(200)
-  ));
-  currentRows=result.docs.map(item=>({id:item.id,...item.data()}));
-  renderRows();
- }catch(error){
-  $("tableHead").innerHTML="";
-  $("tableBody").innerHTML=`<tr><td class="empty">${safe(errorText(error))}</td></tr>`;
- }
-}
-
-function renderRows(){
- const module=modules.find(m=>m.id===active);
- if(!module||!fields[module.id])return;
- const moduleFields=fields[module.id];
- const term=($("filter")?.value||"").toLowerCase();
- const rows=currentRows.filter(row=>JSON.stringify(row).toLowerCase().includes(term));
- const visibleFields=moduleFields.slice(0,5);
-
- $("tableHead").innerHTML=`<tr>${visibleFields.map(f=>`<th>${safe(f[1])}</th>`).join("")}<th>ID</th></tr>`;
- $("tableBody").innerHTML=rows.length?rows.map(row=>`
-  <tr>${visibleFields.map(f=>`<td>${safe(row[f[0]])}</td>`).join("")}
-  <td><span class="status">${safe(row.id.slice(0,8))}</span></td></tr>
- `).join(""):`<tr><td class="empty" colspan="${visibleFields.length+1}">Nenhum registro encontrado.</td></tr>`;
-}
-
-$("loginForm").addEventListener("submit",async event=>{
- event.preventDefault();
- const button=$("loginButton");
- button.disabled=true;
- button.textContent="Validando...";
- try{
-  await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);
- }catch(error){
-  showLogin(errorText(error));
- }finally{
-  button.disabled=false;
-  button.textContent="Entrar no sistema";
- }
 });
 
-$("logoutButton").onclick=()=>signOut(auth);
-$("menuButton").onclick=()=>$("sidebar").classList.toggle("open");
+/* SAIR E MENU MOBILE */
 
-onAuthStateChanged(auth,async user=>{
- if(!user){
-  currentUser=null;
-  profile=null;
-  showLogin();
-  return;
- }
- try{
-  const result=await getDoc(doc(db,"usuarios",user.uid));
-  if(!result.exists()||result.data().status!=="ATIVO"){
-   await signOut(auth);
-   showLogin("Usuário sem perfil ativo. Solicite a liberação ao administrador.");
-   return;
+$("logoutButton").onclick = () => signOut(auth);
+
+$("menuButton").onclick = () =>
+  $("sidebar").classList.toggle("open");
+
+/* VALIDAÇÃO DA SESSÃO E PERFIL */
+
+onAuthStateChanged(auth, async user => {
+  if (!user) {
+    currentUser = null;
+    profile = null;
+    showLogin();
+    return;
   }
-  currentUser=user;
-  profile=result.data();
-  active="dashboard";
-  showApp();
- }catch(error){
-  await signOut(auth);
-  showLogin("Não foi possível validar o perfil: "+errorText(error));
- }
+
+  try {
+    const result = await getDoc(
+      doc(db,"usuarios",user.uid)
+    );
+
+    if (
+      !result.exists() ||
+      result.data().status !== "ATIVO"
+    ) {
+      await signOut(auth);
+
+      showLogin(
+        "Usuário sem perfil ativo. Solicite a liberação ao administrador."
+      );
+      return;
+    }
+
+    currentUser = user;
+    profile = result.data();
+    active = "dashboard";
+
+    showApp();
+
+  } catch (error) {
+    await signOut(auth);
+
+    showLogin(
+      "Não foi possível validar o perfil: " +
+      errorText(error)
+    );
+  }
 });
+
 </script>
 </body>
 </html>
