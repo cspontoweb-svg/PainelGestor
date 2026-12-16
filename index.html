@@ -159,7 +159,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
  getFirestore,doc,getDoc,collection,addDoc,getDocs,
- query,orderBy,limit,serverTimestamp,writeBatch,updateDoc,runTransaction
+ query,where,orderBy,limit,serverTimestamp,writeBatch,updateDoc,runTransaction,setDoc
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 const diagnosticoLogin=document.getElementById("loginDiagnostic");
@@ -206,7 +206,7 @@ const campos={
   ["fabricante","Fabricante"],
   ["unidade","Unidade","unidade"],
   ["quantidade","Quantidade","number"],
-  ["dataNecessidade","Data necessária","date"]
+  ["dataNecessidade","Data necessária","date"],
  ],
  cotacoes:[
   ["requisicaoId","ID da requisição"],
@@ -215,7 +215,6 @@ const campos={
   ["prazo","Prazo de entrega"],
   ["condicao","Condição de pagamento"],
   ["decisao","Justificativa da decisão"],
-  ["status","Status","select",["Em cotação","Em análise","Aprovada","Reprovada"]]
  ],
  pedidos:[
   ["fornecedor","Fornecedor","fornecedor"],
@@ -224,7 +223,6 @@ const campos={
   ["valor","Valor total","number"],
   ["dataPrevista","Previsão de entrega","date"],
   ["observacao","Observações"],
-  ["status","Status","select",["Emitido","Parcial","Recebido","Cancelado"]]
  ],
  recebimentos:[
   ["pedidoId","ID do pedido"],
@@ -234,7 +232,6 @@ const campos={
   ["quantidadeRecebida","Quantidade recebida","number"],
   ["naoConformidade","Não conformidade"],
   ["tratativa","Tratativa"],
-  ["status","Status","select",["Pendente","Parcial","Concluído","Rejeitado"]]
  ],
  fiscal:[
   ["pedidoId","ID do pedido"],
@@ -251,7 +248,6 @@ const campos={
   ["centroCusto","Centro de custo"],
   ["vencimento","Vencimento","date"],
   ["condicao","Condição de pagamento"],
-  ["status","Status","select",["Pendente","Aprovado","Pago","Em correção","Rejeitado"]]
  ],
  gestao:[
   ["titulo","Ação / melhoria"],
@@ -280,6 +276,7 @@ let moduloAtual="dashboard";
 let abaCadastro="itens";
 let registros=[];
 let registrosSelecionados=new Set();
+let registroEditando=null;
 let itens=[];
 let unidades=[];
 let criticidades=[];
@@ -291,6 +288,10 @@ function escapar(v){
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
  }[c]));
 }
+
+const codigoValidacaoInicial=new URLSearchParams(location.search).get('validacao');
+if(codigoValidacaoInicial){window.addEventListener('DOMContentLoaded',()=>{const aviso=document.createElement('div');aviso.className='panel';aviso.style.margin='16px';aviso.innerHTML=`<b>Consulta de validação</b><p>Código: ${escapar(codigoValidacaoInicial)}</p><p>Entre no Painel Gestor para consultar o registro autenticado correspondente.</p>`;document.body.prepend(aviso);});}
+
 function normalizar(v){
  return String(v??"").normalize("NFD")
   .replace(/[\u0300-\u036f]/g,"")
@@ -390,35 +391,82 @@ async function abrirModulo(){
  await mostrarModuloDados(m);
 }
 
+const etapasFluxo=[
+ {id:"requisicoes",nome:"Requisições",proximo:"cotacoes",rotulo:"Cotação"},
+ {id:"cotacoes",nome:"Cotações",proximo:"pedidos",rotulo:"Pedido de compra"},
+ {id:"pedidos",nome:"Pedidos",proximo:"recebimentos",rotulo:"Recebimento"},
+ {id:"recebimentos",nome:"Recebimentos",proximo:"fiscal",rotulo:"Validação fiscal"},
+ {id:"fiscal",nome:"Fiscal",proximo:"financeiro",rotulo:"Financeiro"},
+ {id:"financeiro",nome:"Financeiro",proximo:"finalizado",rotulo:"Finalização"}
+];
+function dataMs(v){if(!v)return 0;if(v.toDate)return v.toDate().getTime();const d=new Date(v);return Number.isNaN(d.getTime())?0:d.getTime()}
+function tempoEtapa(r){const t=dataMs(r.etapaIniciadaEm||r.criadoEm);if(!t)return "—";let ms=Math.max(0,Date.now()-t);const dias=Math.floor(ms/86400000),horas=Math.floor(ms%86400000/3600000);return `${dias}d ${horas}h`}
+function codigoUnico(prefix){const d=new Date();const data=d.toISOString().slice(0,10).replaceAll('-','');const aleatorio=(crypto.randomUUID?crypto.randomUUID().replaceAll('-','').slice(0,8):Math.random().toString(36).slice(2,10)).toUpperCase();return `${prefix}-${data}-${aleatorio}`}
+function urlQr(codigo){const alvo=`https://cspontoweb-svg.github.io/PainelGestor/?validacao=${encodeURIComponent(codigo)}`;return `https://quickchart.io/qr?size=180&text=${encodeURIComponent(alvo)}`}
+function renderConfigSla(configs=[]){const box=el('configSla');if(!box)return;const porId=Object.fromEntries(configs.map(x=>[x.id,x.horas]));box.innerHTML=etapasFluxo.map(x=>`<div><label>${x.nome} — horas para SLA</label><input type="number" min="1" step="1" data-sla="${x.id}" value="${porId[x.id]??''}" placeholder="Não configurado"></div>`).join('')+(admin()?'<div class="full actions"><button class="primary" id="salvarSla">Salvar metas de SLA</button></div>':'<p class="muted full">Somente ADMIN_MASTER pode configurar as metas.</p>');const b=el('salvarSla');if(b)b.onclick=async()=>{try{for(const inp of box.querySelectorAll('[data-sla]')){const id=inp.dataset.sla;const horas=Number(inp.value);if(inp.value&&(!Number.isFinite(horas)||horas<1))throw new Error('Informe horas válidas.');if(inp.value)await setDoc(doc(db,'sla_config',id),{modulo:id,horas,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});}alert('Metas de SLA atualizadas.');await carregarDashboardDados()}catch(e){alert(erro(e))}}}
+async function decidirEtapa(moduloId,registroId,decisao){
+ const atual=registros.find(x=>x.id===registroId);if(!atual)return alert('Registro não encontrado.');
+ const etapa=etapasFluxo.find(x=>x.id===moduloId);if(!etapa)return;
+ const statusFinal=decisao==='aprovar'?(moduloId==='financeiro'?'Finalizado':'Aprovado'):decisao==='recusar'?'Recusado':'Cancelado';
+ const motivo=(decisao==='aprovar'?'':prompt(`Informe a justificativa para ${statusFinal.toLowerCase()}:`)||'').trim();if(decisao!=='aprovar'&&!motivo)return alert('A justificativa é obrigatória.');
+ if(!confirm(`Confirma ${statusFinal.toLowerCase()} este registro? A decisão ficará vinculada ao seu usuário.`))return;
+ const agora=serverTimestamp(),codigo=codigoUnico('APR'),uid=usuario.uid;
+ const aprovacao={codigo,decisao:statusFinal,aprovadorNome:perfil?.nome||usuario.email,aprovadorEmail:usuario.email,aprovadorUid:uid,aprovadoEm:agora,justificativa:motivo,qrUrl:urlQr(codigo)};
+ const lote=writeBatch(db);const origem=doc(db,moduloId,registroId);
+ let proximoDocumentoId=null;let proximoModulo=null;
+ if(decisao==='aprovar'&&etapa.proximo!=='finalizado'){const prefix={cotacoes:'COT',pedidos:'OC',recebimentos:'REC',fiscal:'FIS',financeiro:'FIN'}[etapa.proximo];proximoDocumentoId=`${prefix}-${registroId}`;proximoModulo=etapa.proximo;}
+ lote.update(origem,{status:statusFinal,aprovacao,etapaFinalizadaEm:agora,atualizadoEm:agora,atualizadoPor:uid,...(proximoDocumentoId?{proximoDocumentoId,proximoModulo}:{})});
+ const hist=doc(collection(db,'historico_fluxo'));
+ lote.set(hist,{codigoEvento:codigo,processoId:atual.processoId||atual.id,documentoId:registroId,modulo:moduloId,acao:statusFinal,justificativa:motivo,usuarioUid:uid,usuarioEmail:usuario.email,usuarioNome:perfil?.nome||usuario.email,criadoEm:agora,proximaEtapa:decisao==='aprovar'?etapa.proximo:null});
+ if(decisao==='aprovar'&&etapa.proximo!=='finalizado'){
+  const destino=etapa.proximo;const prefix={cotacoes:'COT',pedidos:'OC',recebimentos:'REC',fiscal:'FIS',financeiro:'FIN'}[destino];
+  const novoId=`${prefix}-${registroId}`;const destinoRef=doc(db,destino,novoId);
+  const novo={...atual,idOrigem:registroId,moduloOrigem:moduloId,processoId:atual.processoId||atual.id,requisicaoId:atual.requisicaoId||(moduloId==='requisicoes'?registroId:atual.idOrigem||''),pedidoId:atual.pedidoId||(moduloId==='pedidos'?(atual.numeroPedido||registroId):''),status:destino==='cotacoes'?'Em cotação':'Em análise',etapaAtual:destino,etapaIniciadaEm:agora,criadoEm:agora,criadoPor:uid,criadoPorEmail:usuario.email,aprovacaoAnterior:codigo};delete novo.id;delete novo.aprovacao;delete novo.etapaFinalizadaEm;delete novo.atualizadoEm;delete novo.atualizadoPor;
+  lote.set(destinoRef,novo);
+ }else if(decisao==='aprovar'&&etapa.proximo==='finalizado'){
+  const finalRef=doc(db,'processos_finalizados',atual.processoId||atual.id);
+  lote.set(finalRef,{processoId:atual.processoId||atual.id,documentoFinalId:registroId,moduloFinal:moduloId,status:'Finalizado',finalizadoEm:agora,finalizadoPor:uid,finalizadoPorEmail:usuario.email,aprovacao});
+ }
+ await lote.commit();alert(`${statusFinal}. ${decisao==='aprovar'?(etapa.proximo==='finalizado'?'Processo finalizado.':'Próxima etapa criada automaticamente.'):'Processo encerrado nesta etapa.'}\nIdentificação: ${codigo}`);await carregarRegistros({id:moduloId});
+}
+function botoesFluxo(r,moduloId){if(!etapasFluxo.some(x=>x.id===moduloId))return '<span class="muted">Acompanhamento</span>';const encerrado=/aprovad|recusad|reprovad|cancelad|finalizad|pago|conclu/i.test(String(r.status||''));if(encerrado)return r.aprovacao?`<small>${escapar(r.aprovacao.codigo||'')}</small>`:'<span class="muted">Etapa encerrada</span>';return `<div class="toolbar"><button class="primary" data-aprovar="${escapar(r.id)}">${moduloId==='financeiro'?'Validar e finalizar':'Validar e avançar'}</button><button class="secondary" data-recusar="${escapar(r.id)}">Recusar</button><button class="secondary" data-cancelar="${escapar(r.id)}">Cancelar</button></div>`}
+
+async function consultarCodigoValidacao(codigo){
+ try{const snap=await getDocs(query(collection(db,'historico_fluxo'),where('codigoEvento','==',codigo)));const alvo=el('content');if(!alvo)return;const registro=snap.docs[0]?.data();const box=document.createElement('div');box.className='panel';box.innerHTML=registro?`<h3>Validação localizada</h3><p><b>Código:</b> ${escapar(codigo)}</p><p><b>Etapa:</b> ${escapar(registro.modulo)}</p><p><b>Decisão:</b> ${escapar(registro.acao)}</p><p><b>Responsável:</b> ${escapar(registro.usuarioNome||registro.usuarioEmail)}</p><p><b>Documento:</b> ${escapar(registro.documentoId)}</p>`:`<h3>Validação não localizada</h3><p>Não foi encontrado registro para o código ${escapar(codigo)}.</p>`;alvo.prepend(box);}catch(e){console.warn('Consulta QR:',e)}}
+
 async function mostrarDashboard(){
  el("content").innerHTML=`<h2>Visão gerencial</h2><p class="muted">Painel executivo integrado: volume operacional, pendências, prazos e posição de estoque.</p>
  <div class="panel"><div class="panel-head"><div><b>Filtros da visão</b><small class="muted"> Os indicadores respeitam o período selecionado.</small></div><div class="toolbar"><select id="periodoDash" style="width:auto"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option><option value="0">Todo o período</option></select><select id="visaoDash" style="width:auto"><option value="volume">Gráfico: volume por módulo</option><option value="status">Gráfico: situação dos registros</option></select><button class="secondary" id="atualizarDash">Atualizar</button></div></div></div>
  <div id="indicadoresDash" class="grid"><div class="card">Carregando indicadores...</div></div>
+ <div class="panel"><div class="panel-head"><div><h3>Metas de SLA por etapa</h3><small class="muted">Defina as horas corridas permitidas por etapa. Sem meta configurada, o painel mostra o tempo decorrido sem classificar como atraso.</small></div></div><div id="configSla" class="form-grid"></div></div>
  <div class="grid" style="grid-template-columns: minmax(0,1.5fr) minmax(260px,1fr)"><div class="panel"><div class="panel-head"><h3 id="tituloGrafico">Volume por módulo</h3><small class="muted">Registros consultados</small></div><div id="graficoDash"></div></div><div class="panel"><h3>Alertas gerenciais</h3><div id="alertasDash">Analisando pendências...</div></div></div>
  <div class="panel"><h3>Resumo por módulo</h3><div class="table-wrap"><table><thead><tr><th>Módulo</th><th>Registros no período</th><th>Pendências / atenção</th></tr></thead><tbody id="resumoDash"></tbody></table></div></div>`;
  el('atualizarDash').onclick=carregarDashboardDados;el('periodoDash').onchange=carregarDashboardDados;el('visaoDash').onchange=()=>desenharDashboard(window.dadosDashboard||{});
  await carregarDashboardDados();
+ if(codigoValidacaoInicial)await consultarCodigoValidacao(codigoValidacaoInicial);
 }
 async function carregarDashboardDados(){
  const dias=Number(el('periodoDash')?.value||30);const corte=dias?Date.now()-dias*86400000:0;
  const acessiveis=modulos.filter(m=>m.id!=='dashboard'&&m.id!=='cadastros'&&temAcesso(m.id));
- const resultado={modulos:[],saldos:[],movs:[],periodo:dias};
- for(const m of acessiveis){try{const docs=await buscarDocs(m.id);const filtrados=docs.filter(x=>{const d=x.criadoEm?.toDate?x.criadoEm.toDate().getTime():0;return !corte||!d||d>=corte});resultado.modulos.push({id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length});}catch(e){resultado.modulos.push({id:m.id,nome:m.nome,docs:[],total:0,erro:true})}}
+ const resultado={modulos:[],todosSla:[],saldos:[],movs:[],periodo:dias};
+ for(const m of acessiveis){try{const docs=await buscarDocs(m.id);resultado.todosSla.push(...docs);const filtrados=docs.filter(x=>{const d=x.criadoEm?.toDate?x.criadoEm.toDate().getTime():0;return !corte||!d||d>=corte});resultado.modulos.push({id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length});}catch(e){resultado.modulos.push({id:m.id,nome:m.nome,docs:[],total:0,erro:true})}}
  if(temAcesso('estoque')){try{resultado.saldos=await buscarDocs('estoque_saldos');resultado.movs=await buscarDocs('estoque_movimentacoes')}catch(e){}}
- window.dadosDashboard=resultado;desenharDashboard(resultado);
+ try{resultado.slaConfig=await buscarDocs('sla_config')}catch(e){resultado.slaConfig=[]}
+ window.dadosDashboard=resultado;desenharDashboard(resultado);renderConfigSla(resultado.slaConfig);
 }
 function desenharDashboard(d){
  const todos=d.modulos.flatMap(m=>m.docs);const pendentes=todos.filter(x=>/pendente|em análise|em cotação|em andamento|atrasad|emitido|parcial/i.test(String(x.status||''))).length;
  const hoje=new Date();hoje.setHours(0,0,0,0);const atrasados=todos.filter(x=>{const st=String(x.status||'').toLowerCase();if(/conclu|cancel|rejeit|pago|recebido/.test(st))return false;if(st.includes('atrasad'))return true;const campo=x.prazo||x.vencimento||x.dataPrevista||x.dataNecessidade||x.dataEntrega;if(!campo)return false;const dt=campo?.toDate?campo.toDate():new Date(campo+'T00:00:00');return !Number.isNaN(dt.getTime())&&dt<hoje}).length;
  const criticos=(d.saldos||[]).filter(x=>x.estoqueMinimo!==undefined&&Number(x.quantidade||0)<=Number(x.estoqueMinimo)).length;
  const excesso=(d.saldos||[]).filter(x=>x.estoqueMaximo!==undefined&&Number(x.quantidade||0)>Number(x.estoqueMaximo)).length;
- const cards=[['Registros no período',todos.length],['Pendências operacionais',pendentes],['Registros atrasados',atrasados],['Itens abaixo do mínimo',criticos],['Itens acima do máximo',excesso],['Movimentações de estoque',(d.movs||[]).length]];
+ const baseSla=(d.todosSla||todos).filter(x=>etapasFluxo.some(e=>e.id===(x.etapaAtual||'')));const configs=Object.fromEntries((d.slaConfig||[]).map(x=>[x.id,Number(x.horas||0)]));const emSla=baseSla.filter(x=>!(/aprovad|recusad|reprovad|cancelad|finalizad|pago|concluido|concluído/i.test(String(x.status||'')))&&configs[x.etapaAtual||'']>0&&Date.now()-dataMs(x.etapaIniciadaEm||x.criadoEm)>configs[x.etapaAtual||'']*3600000).length;const semMeta=baseSla.filter(x=>!(/aprovad|recusad|reprovad|cancelad|finalizad|pago|concluido|concluído/i.test(String(x.status||'')))&&!configs[x.etapaAtual||'']).length;
+ const cards=[['Registros no período',todos.length],['Pendências operacionais',pendentes],['SLA vencido',emSla],['Sem meta de SLA',semMeta],['Itens abaixo do mínimo',criticos],['Itens acima do máximo',excesso],['Movimentações de estoque',(d.movs||[]).length]];
  el('indicadoresDash').innerHTML=cards.map(([n,v])=>`<div class="card ${v&&(/atrasados|mínimo|máximo/i.test(n))?'metric-alert':''}"><span class="muted">${n}</span><div class="number">${v}</div></div>`).join('');
  const tipo=el('visaoDash')?.value||'volume';let barras=[];
  if(tipo==='volume'){barras=d.modulos.map(m=>({nome:m.nome.replace(' de compra','').replace('Validação ','Fiscal'),valor:m.total}));el('tituloGrafico').textContent='Volume de registros por módulo'}
- else{const grupos={'Concluídos':0,'Em andamento':0,'Pendentes':0,'Atrasados':0,'Outros':0};todos.forEach(x=>{const st=String(x.status||'').toLowerCase();if(st.includes('conclu'))grupos['Concluídos']++;else if(st.includes('atras'))grupos.Atrasados++;else if(st.includes('pend')||st.includes('análise')||st.includes('cotação'))grupos.Pendentes++;else if(st.includes('andamento')||st.includes('emitido')||st.includes('parcial'))grupos['Em andamento']++;else grupos.Outros++});barras=Object.entries(grupos).map(([nome,valor])=>({nome,valor}));el('tituloGrafico').textContent='Distribuição por situação'}
+ else{const grupos={Concluídos:0,"Em andamento":0,Pendentes:0,Atrasados:0,Outros:0};todos.forEach(x=>{const st=String(x.status||'').toLowerCase();if(st.includes('conclu'))grupos.Concluídos++;else if(st.includes('atras'))grupos.Atrasados++;else if(st.includes('pend')||st.includes('análise')||st.includes('cotação'))grupos.Pendentes++;else if(st.includes('andamento')||st.includes('emitido')||st.includes('parcial'))grupos['Em andamento']++;else grupos.Outros++});barras=Object.entries(grupos).map(([nome,valor])=>({nome,valor}));el('tituloGrafico').textContent='Distribuição por situação'}
  const max=Math.max(1,...barras.map(x=>x.valor));el('graficoDash').innerHTML=`<div class="chart-bars">${barras.map(x=>`<div class="chart-bar"><b>${x.valor}</b><div class="bar" style="height:${Math.max(3,x.valor/max*145)}px"></div><small>${escapar(x.nome)}</small></div>`).join('')}</div>`;
- const alertas=[];if(atrasados)alertas.push(`<div class="note metric-alert"><b>${atrasados} registros atrasados</b><br>Verifique prazos e responsáveis nos módulos.</div>`);if(pendentes)alertas.push(`<div class="note"><b>${pendentes} registros pendentes ou em andamento</b><br>Acompanhe as próximas ações.</div>`);if(criticos)alertas.push(`<div class="note metric-alert"><b>${criticos} saldos no mínimo ou abaixo dele</b><br>Planeje reposição de materiais.</div>`);if(excesso)alertas.push(`<div class="note"><b>${excesso} saldos acima do máximo</b><br>Avalie excesso e capital imobilizado.</div>`);el('alertasDash').innerHTML=alertas.join('')||'<p class="success">Nenhum alerta identificado nos dados consultados.</p>';
+ const alertas=[];if(emSla)alertas.push(`<div class="note metric-alert"><b>${emSla} processos com SLA vencido</b><br>Priorize a etapa e o responsável.</div>`);if(atrasados)alertas.push(`<div class="note metric-alert"><b>${atrasados} registros atrasados</b><br>Verifique prazos e responsáveis nos módulos.</div>`);if(pendentes)alertas.push(`<div class="note"><b>${pendentes} registros pendentes ou em andamento</b><br>Acompanhe as próximas ações.</div>`);if(criticos)alertas.push(`<div class="note metric-alert"><b>${criticos} saldos no mínimo ou abaixo dele</b><br>Planeje reposição de materiais.</div>`);if(excesso)alertas.push(`<div class="note"><b>${excesso} saldos acima do máximo</b><br>Avalie excesso e capital imobilizado.</div>`);el('alertasDash').innerHTML=alertas.join('')||'<p class="success">Nenhum alerta identificado nos dados consultados.</p>';
  el('resumoDash').innerHTML=d.modulos.map(m=>{const p=m.docs.filter(x=>/pendente|em análise|em cotação|em andamento|atrasad|emitido|parcial/i.test(String(x.status||''))).length;return `<tr><td>${escapar(m.nome)}</td><td>${m.total}</td><td>${p}</td></tr>`}).join('')||'<tr><td colspan="3" class="empty">Sem dados disponíveis.</td></tr>';
 }
 
@@ -499,8 +547,8 @@ async function mostrarModuloDados(modulo){
   </form>
  </div>`;
 
- el("novoRegistro").onclick=()=>el("painelFormulario").classList.remove("hidden");
- el("cancelarRegistro").onclick=()=>el("painelFormulario").classList.add("hidden");
+ el("novoRegistro").onclick=()=>{registroEditando=null;el("formRegistro").reset();el("painelFormulario").classList.remove("hidden")};
+ el("cancelarRegistro").onclick=()=>{registroEditando=null;el("formRegistro").reset();el("painelFormulario").classList.add("hidden")};
  registrosSelecionados.clear();
  el("filtroTabela").oninput=desenharTabela;
  el("selecionarVisiveis").onclick=()=>{const ids=registrosFiltrados().map(r=>r.id);const todos=ids.every(id=>registrosSelecionados.has(id));ids.forEach(id=>todos?registrosSelecionados.delete(id):registrosSelecionados.add(id));desenharTabela()};
@@ -530,13 +578,18 @@ async function mostrarModuloDados(modulo){
     dados.fabricante=itemSelecionado.fabricante||dados.fabricante||"";
     dados.unidade=itemSelecionado.unidade||dados.unidade||"";
    }
-   await addDoc(collection(db,modulo.id),{
-    ...dados,
-    criadoEm:serverTimestamp(),
-    criadoPor:usuario.uid,
-    criadoPorEmail:usuario.email
-   });
-   form.reset();
+   if(registroEditando){
+    await updateDoc(doc(db,modulo.id,registroEditando),{...dados,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});
+    registroEditando=null;
+   }else{
+    await addDoc(collection(db,modulo.id),{
+     ...dados,status:"Em análise",
+     ...(modulo.id==="requisicoes"?{processoId:codigoUnico("PROC")}:{ }),
+     etapaAtual:modulo.id,etapaIniciadaEm:serverTimestamp(),criadoEm:serverTimestamp(),
+     criadoPor:usuario.uid,criadoPorEmail:usuario.email
+    });
+   }
+   form.reset();el("painelFormulario").classList.add("hidden");
    el("mensagemFormulario").textContent="Registro salvo com sucesso.";
    el("mensagemFormulario").className="message success";
    await carregarRegistros(modulo);
@@ -577,10 +630,15 @@ async function carregarRegistros(modulo){
 function registrosFiltrados(){const termo=(el("filtroTabela")?.value||"").toLowerCase();return registros.filter(r=>JSON.stringify(r).toLowerCase().includes(termo));}
 function desenharTabela(){
  const lista=campos[moduloAtual]||[];const visiveis=lista.slice(0,5);const filtrados=registrosFiltrados();
- el("cabecalhoTabela").innerHTML=`<tr><th><input class="row-select" type="checkbox" id="checkTodos" title="Selecionar todos os exibidos"></th>${visiveis.map(f=>`<th>${f[1]}</th>`).join("")}<th>ID do registro</th></tr>`;
- el("corpoTabela").innerHTML=filtrados.length?filtrados.map(r=>`<tr><td><input class="row-select" type="checkbox" data-registro="${escapar(r.id)}" ${registrosSelecionados.has(r.id)?'checked':''}></td>${visiveis.map(f=>`<td>${escapar(r[f[0]])}</td>`).join("")}<td><span class="status">${escapar(r.id.slice(0,8))}</span></td></tr>`).join(""):`<tr><td class="empty" colspan="${visiveis.length+2}">Nenhum registro encontrado.</td></tr>`;
+ el("cabecalhoTabela").innerHTML=`<tr><th><input class="row-select" type="checkbox" id="checkTodos" title="Selecionar todos os exibidos"></th>${visiveis.map(f=>`<th>${f[1]}</th>`).join("")}<th>Status</th><th>Tempo na etapa</th><th>Rastreabilidade / ação</th><th>ID do registro</th></tr>`;
+ el("corpoTabela").innerHTML=filtrados.length?filtrados.map(r=>`<tr><td><input class="row-select" type="checkbox" data-registro="${escapar(r.id)}" ${registrosSelecionados.has(r.id)?'checked':''}></td>${visiveis.map(f=>`<td>${escapar(r[f[0]])}</td>`).join("")}<td><span class="status">${escapar(r.status||'Em análise')}</span></td><td>${escapar(tempoEtapa(r))}</td><td>${r.aprovacao?'':`<button class="secondary" data-editar="${escapar(r.id)}">Editar dados</button>`}${botoesFluxo(r,moduloAtual)}${r.aprovacao?.qrUrl?`<br><a target="_blank" rel="noopener" href="${escapar(r.aprovacao.qrUrl)}">QR da validação</a>`:''}</td><td><span class="status">${escapar(r.id.slice(0,8))}</span></td></tr>`).join(""):`<tr><td class="empty" colspan="${visiveis.length+5}">Nenhum registro encontrado.</td></tr>`;
  el('checkTodos').checked=filtrados.length>0&&filtrados.every(r=>registrosSelecionados.has(r.id));el('checkTodos').onchange=e=>{filtrados.forEach(r=>e.target.checked?registrosSelecionados.add(r.id):registrosSelecionados.delete(r.id));desenharTabela()};
- document.querySelectorAll('[data-registro]').forEach(c=>c.onchange=()=>{c.checked?registrosSelecionados.add(c.dataset.registro):registrosSelecionados.delete(c.dataset.registro);atualizarBotaoExcluir()});atualizarBotaoExcluir();
+ document.querySelectorAll('[data-registro]').forEach(c=>c.onchange=()=>{c.checked?registrosSelecionados.add(c.dataset.registro):registrosSelecionados.delete(c.dataset.registro);atualizarBotaoExcluir()});
+ document.querySelectorAll('[data-editar]').forEach(b=>b.onclick=()=>{const r=registros.find(x=>x.id===b.dataset.editar);if(!r)return;registroEditando=r.id;const f=el('formRegistro');for(const [k,v] of Object.entries(r)){if(f.elements[k]&&v!==undefined&&v!==null)f.elements[k].value=typeof v==='object'&&v.toDate?v.toDate().toISOString().slice(0,10):v;}if(moduloAtual==='requisicoes')preencherItem();el('painelFormulario').classList.remove('hidden');el('painelFormulario').scrollIntoView({behavior:'smooth'});});
+ document.querySelectorAll('[data-aprovar]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await decidirEtapa(moduloAtual,b.dataset.aprovar,'aprovar')}catch(e){alert('Falha ao validar/avançar: '+erro(e));b.disabled=false}});
+ document.querySelectorAll('[data-recusar]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await decidirEtapa(moduloAtual,b.dataset.recusar,'recusar')}catch(e){alert('Falha ao recusar: '+erro(e));b.disabled=false}});
+ document.querySelectorAll('[data-cancelar]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await decidirEtapa(moduloAtual,b.dataset.cancelar,'cancelar')}catch(e){alert('Falha ao cancelar: '+erro(e));b.disabled=false}});
+ atualizarBotaoExcluir();
 }
 function atualizarBotaoExcluir(){const b=el('excluirSelecionados');if(!b)return;b.disabled=!admin()||registrosSelecionados.size===0;b.textContent=`Excluir selecionados (${registrosSelecionados.size})`;b.title=admin()?'Exclusão permanente':'Somente ADMIN_MASTER pode excluir';}
 async function excluirRegistrosSelecionados(){
