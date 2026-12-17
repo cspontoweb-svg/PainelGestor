@@ -398,29 +398,162 @@ async function abrirModulo(){
 
 
 const modulosConfiguraveis=[
- {id:"requisicoes",nome:"Requisições"},{id:"cotacoes",nome:"Cotações"},{id:"pedidos",nome:"Pedidos de compra"},
- {id:"recebimentos",nome:"Recebimentos"},{id:"fiscal",nome:"Validação fiscal"},{id:"financeiro",nome:"Contas a pagar"},
- {id:"cadastros",nome:"Cadastros"},{id:"gestao",nome:"Gestão e melhorias"},{id:"estoque",nome:"Estoque / Almoxarifado (gerenciar)"},{id:"estoque_leitura",nome:"Estoque (somente consulta)"},{id:"ferramentas",nome:"Ferramentas"},{id:"aprovacoes",nome:"Aprovações"}
+ {id:"requisicoes",nome:"Requisições"},
+ {id:"cotacoes",nome:"Cotações"},
+ {id:"pedidos",nome:"Pedidos de compra"},
+ {id:"recebimentos",nome:"Recebimentos"},
+ {id:"fiscal",nome:"Validação fiscal"},
+ {id:"financeiro",nome:"Contas a pagar"},
+ {id:"cadastros",nome:"Cadastros"},
+ {id:"gestao",nome:"Gestão e melhorias"},
+ {id:"estoque",nome:"Estoque / Almoxarifado (gerenciar)"},
+ {id:"estoque_leitura",nome:"Estoque (somente consulta)"},
+ {id:"ferramentas",nome:"Ferramentas"},
+ {id:"aprovacoes",nome:"Aprovações"}
 ];
+
+const perfisPadrao=[
+ {id:"RESPONSAVEL",nome:"RESPONSAVEL",modulos:["requisicoes","cadastros","recebimentos"]},
+ {id:"SOLICITANTE",nome:"SOLICITANTE",modulos:["requisicoes"]},
+ {id:"ALMOXARIFE",nome:"ALMOXARIFE",modulos:["estoque","recebimentos","ferramentas"]},
+ {id:"APROVADOR",nome:"APROVADOR",modulos:["requisicoes","aprovacoes"]}
+];
+
 async function mostrarUsuariosPermissoes(){
- if(!admin())return;
- const [us,ps]=await Promise.all([getDocs(collection(db,"usuarios")),getDocs(collection(db,"perfis_acesso"))]);
- const usuarios=us.docs.map(d=>({uid:d.id,...d.data()}));
- const perfis=ps.docs.map(d=>({id:d.id,...d.data()}));
- const padroes=[{id:"RESPONSAVEL",nome:"RESPONSAVEL",modulos:["requisicoes","cadastros","recebimentos"]},{id:"SOLICITANTE",nome:"SOLICITANTE",modulos:["requisicoes"]},{id:"ALMOXARIFE",nome:"ALMOXARIFE",modulos:["estoque","recebimentos","ferramentas"]},{id:"APROVADOR",nome:"APROVADOR",modulos:["requisicoes","aprovacoes"]}];
- const todosPerfis=[...padroes.map(x=>({...x,...(perfis.find(p=>p.id===x.id)||{})})),...perfis.filter(p=>!padroes.some(x=>x.id===p.id))];
- el("content").innerHTML=`<div class="panel"><div class="panel-head"><div><h2>Gestão de usuários e permissões</h2><p class="muted">Cadastre perfis, vincule usuários e configure os módulos liberados. Somente ADMIN_MASTER acessa esta tela.</p></div><button class="primary" id="novoAcesso">+ Configurar usuário</button></div><div class="table-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Módulos liberados</th><th>Status</th><th>Ação</th></tr></thead><tbody>${usuarios.map(u=>`<tr><td>${escapar(u.nome||"—")}</td><td>${escapar(u.email||"—")}</td><td>${escapar(u.perfil||"—")}</td><td>${(u.modulos||[]).map(x=>escapar(modulosConfiguraveis.find(m=>m.id===x)?.nome||x)).join(", ")||"—"}</td><td>${escapar(u.status||"—")}</td><td><button class="secondary" data-editar-usuario="${escapar(u.uid)}">Configurar</button></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Nenhum perfil de usuário encontrado.</td></tr>'}</tbody></table></div></div>
- <div class="panel"><div class="panel-head"><div><h3>Perfis de acesso</h3><p class="muted">Um perfil funciona como modelo de permissões. As exceções individuais podem ser ajustadas no usuário.</p></div><button class="secondary" id="novoPerfil">+ Criar perfil</button></div><div class="table-wrap"><table><thead><tr><th>Perfil</th><th>Módulos padrão</th><th>Ação</th></tr></thead><tbody>${todosPerfis.map(p=>`<tr><td>${escapar(p.nome||p.id)}</td><td>${(p.modulos||[]).map(x=>escapar(modulosConfiguraveis.find(m=>m.id===x)?.nome||x)).join(", ")}</td><td><button class="secondary" data-editar-perfil="${escapar(p.id)}">Editar</button></td></tr>`).join("")}</tbody></table></div></div><div id="editorAcesso"></div>`;
- const area=el("editorAcesso");
- function checks(selecionados=[]){return modulosConfiguraveis.map(m=>`<label style="display:flex;gap:8px;align-items:center;padding:7px;border:1px solid var(--border);border-radius:8px"><input type="checkbox" name="modulo" value="${m.id}" ${selecionados.includes(m.id)?"checked":""}>${escapar(m.nome)}</label>`).join("")}
- function abrirEditorUsuario(u={}){area.innerHTML=`<div class="panel"><h3>${u.uid?"Configurar usuário":"Vincular usuário existente"}</h3><p class="muted">A conta deve existir no Firebase Authentication. Informe o UID gerado no Authentication; esta tela cria/atualiza o perfil no Firestore, não cria senha nem conta de login.</p><form id="formAcesso"><div class="form-grid"><div><label>UID do Firebase Authentication *</label><input name="uid" required value="${escapar(u.uid||"")}" ${u.uid?"readonly":""}></div><div><label>Nome *</label><input name="nome" required value="${escapar(u.nome||"")}"></div><div><label>E-mail *</label><input name="email" type="email" required value="${escapar(u.email||"")}"></div><div><label>Perfil</label><select name="perfil">${todosPerfis.map(p=>`<option value="${escapar(p.id)}" ${(u.perfil||"RESPONSAVEL")===p.id?"selected":""}>${escapar(p.nome||p.id)}</option>`).join("")}</select></div><div><label>Status</label><select name="status"><option value="ATIVO" ${u.status!=="INATIVO"?"selected":""}>ATIVO</option><option value="INATIVO" ${u.status==="INATIVO"?"selected":""}>INATIVO</option></select></div></div><h4>Módulos liberados para este usuário</h4><div class="form-grid">${checks(u.modulos||todosPerfis.find(p=>p.id===(u.perfil||"RESPONSAVEL"))?.modulos||[])}</div><div class="actions" style="margin-top:16px"><button class="primary">Salvar permissões</button><button type="button" class="secondary" id="cancelarEditor">Cancelar</button></div><div id="msgAcesso" class="message"></div></form></div>`;
- el("cancelarEditor").onclick=()=>area.innerHTML="";
- el("formAcesso").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget);const uid=String(fd.get("uid")).trim();const mods=[...e.currentTarget.querySelectorAll('input[name="modulo"]:checked')].map(x=>x.value);if(uid===usuario.uid&&fd.get("status")==="INATIVO")return alert("Não é permitido desativar a própria conta ADMIN_MASTER.");try{await setDoc(doc(db,"usuarios",uid),{uid,nome:String(fd.get("nome")).trim(),email:String(fd.get("email")).trim().toLowerCase(),perfil:String(fd.get("perfil")),modulos:mods,status:String(fd.get("status")),atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid},{merge:true});alert("Permissões salvas no Firestore.");await mostrarUsuariosPermissoes()}catch(err){el("msgAcesso").className="message danger";el("msgAcesso").textContent=erro(err)}};
+ if(!admin()){
+  el("content").innerHTML="<div class='panel'>Acesso restrito ao ADMIN_MASTER.</div>";
+  return;
  }
- function abrirEditorPerfil(p={}){if(p.id==="ADMIN_MASTER")return alert("O perfil ADMIN_MASTER é reservado e não pode ser editado por este painel.");area.innerHTML=`<div class="panel"><h3>${p.id?"Editar perfil":"Novo perfil"}</h3><form id="formPerfil"><div class="form-grid"><div><label>Identificador do perfil *</label><input name="id" required pattern="[A-Z0-9_]+" value="${escapar(p.id||"")}" ${p.id?"readonly":""} placeholder="EX.: COMPRADOR"></div><div><label>Nome de exibição *</label><input name="nome" required value="${escapar(p.nome||"")}"></div></div><h4>Módulos padrão</h4><div class="form-grid">${checks(p.modulos||[])}</div><div class="actions" style="margin-top:16px"><button class="primary">Salvar perfil</button><button type="button" class="secondary" id="cancelarEditor">Cancelar</button></div><div id="msgPerfil" class="message"></div></form></div>`;el("cancelarEditor").onclick=()=>area.innerHTML="";el("formPerfil").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=String(fd.get("id")).trim().toUpperCase(),mods=[...e.currentTarget.querySelectorAll('input[name="modulo"]:checked')].map(x=>x.value);try{await setDoc(doc(db,"perfis_acesso",id),{nome:String(fd.get("nome")).trim(),modulos:mods,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid},{merge:true});alert("Perfil salvo. Usuários já existentes não são alterados automaticamente; revise suas permissões individuais.");await mostrarUsuariosPermissoes()}catch(err){el("msgPerfil").className="message danger";el("msgPerfil").textContent=erro(err)}}}
- el("novoAcesso").onclick=()=>abrirEditorUsuario();el("novoPerfil").onclick=()=>abrirEditorPerfil();
- document.querySelectorAll("[data-editar-usuario]").forEach(b=>b.onclick=()=>abrirEditorUsuario(usuarios.find(u=>u.uid===b.dataset.editarUsuario)));
- document.querySelectorAll("[data-editar-perfil]").forEach(b=>b.onclick=()=>abrirEditorPerfil(todosPerfis.find(p=>p.id===b.dataset.editarPerfil)));
+ el("content").innerHTML="<div class='panel'>Carregando usuários e perfis...</div>";
+ try{
+  const [us,ps]=await Promise.all([
+   getDocs(collection(db,"usuarios")),
+   getDocs(collection(db,"perfis_acesso"))
+  ]);
+  const usuarios=us.docs.map(d=>({uid:d.id,...d.data()}))
+   .sort((a,b)=>String(a.nome||a.email||"").localeCompare(String(b.nome||b.email||""),"pt-BR"));
+  const perfisFirestore=ps.docs.map(d=>({id:d.id,...d.data()}));
+  const todosPerfis=[
+   ...perfisPadrao.map(p=>({...p,...(perfisFirestore.find(x=>x.id===p.id)||{})})),
+   ...perfisFirestore.filter(p=>!perfisPadrao.some(x=>x.id===p.id))
+  ];
+  const nomeModulo=id=>modulosConfiguraveis.find(m=>m.id===id)?.nome||id;
+  const listaModulos=arr=>(Array.isArray(arr)?arr:[]).map(nomeModulo).join(", ")||"—";
+  const uidCurto=uid=>uid?`${String(uid).slice(0,8)}…`:"—";
+
+  el("content").innerHTML=`
+   <div class="panel">
+    <div class="panel-head"><div><h2>Gestão de usuários e permissões</h2><p class="muted">Cadastre perfis, vincule usuários e configure os módulos liberados. Somente ADMIN_MASTER acessa esta tela.</p></div><button class="primary" id="novoAcesso">+ Configurar usuário</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>UID</th><th>Perfil</th><th>Módulos liberados</th><th>Status</th><th>Ação</th></tr></thead><tbody>
+    ${usuarios.map(u=>`<tr><td>${escapar(u.nome||"—")}</td><td>${escapar(u.email||"—")}</td><td title="${escapar(u.uid)}">${escapar(uidCurto(u.uid))}</td><td>${escapar(u.perfil||"—")}</td><td>${escapar(listaModulos(u.modulos))}</td><td>${escapar(u.status||"—")}</td><td><button class="secondary" data-editar-usuario="${escapar(u.uid)}">Configurar</button></td></tr>`).join("")||'<tr><td colspan="7" class="empty">Nenhum usuário cadastrado.</td></tr>'}
+    </tbody></table></div>
+   </div>
+   <div class="panel">
+    <div class="panel-head"><div><h3>Perfis de acesso</h3><p class="muted">Um perfil funciona como modelo de permissões. As exceções individuais podem ser ajustadas no usuário.</p></div><button class="secondary" id="novoPerfil">+ Criar perfil</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Perfil</th><th>Módulos padrão</th><th>Ação</th></tr></thead><tbody>
+    ${todosPerfis.map(p=>`<tr><td>${escapar(p.nome||p.id)}</td><td>${escapar(listaModulos(p.modulos))}</td><td>${p.id==="ADMIN_MASTER"?'<span class="muted">Reservado</span>':`<button class="secondary" data-editar-perfil="${escapar(p.id)}">Editar</button>`}</td></tr>`).join("")}
+    </tbody></table></div>
+   </div><div id="editorAcesso"></div>`;
+
+  const area=el("editorAcesso");
+  function checks(selecionados=[]){
+   const ativos=new Set(Array.isArray(selecionados)?selecionados:[]);
+   return modulosConfiguraveis.map(m=>`<label style="display:flex;gap:8px;align-items:center;padding:8px;border:1px solid var(--border);border-radius:8px"><input type="checkbox" name="modulo" value="${m.id}" ${ativos.has(m.id)?"checked":""}>${escapar(m.nome)}</label>`).join("");
+  }
+  function lerChecks(form){return [...form.querySelectorAll('input[name="modulo"]:checked')].map(x=>x.value)}
+
+  function abrirEditorUsuario(u={}){
+   const perfilInicial=u.perfil||"RESPONSAVEL";
+   const perfilInicialObj=todosPerfis.find(p=>p.id===perfilInicial)||perfisPadrao[0];
+   const modulosIniciais=Array.isArray(u.modulos)?u.modulos:(perfilInicialObj.modulos||[]);
+   const eAdminAtual=u.uid===usuario.uid&&u.perfil==="ADMIN_MASTER";
+   area.innerHTML=`<div class="panel">
+    <h3>${u.uid?"Configurar usuário":"Vincular usuário existente"}</h3>
+    <p class="muted">A conta precisa estar criada no Firebase Authentication. Informe o UID exato dessa conta. Esta tela cadastra o perfil de acesso no Firestore; não cria login nem senha.</p>
+    <form id="formAcesso">
+     <div class="form-grid">
+      <div><label>UID do Firebase Authentication *</label><input name="uid" required value="${escapar(u.uid||"")}" ${u.uid?"readonly":""} placeholder="Cole o UID do usuário"></div>
+      <div><label>Nome *</label><input name="nome" required value="${escapar(u.nome||"")}"></div>
+      <div><label>E-mail *</label><input name="email" type="email" required value="${escapar(u.email||"")}"></div>
+      <div><label>Perfil</label><select name="perfil" id="perfilUsuario">
+       ${todosPerfis.filter(p=>p.id!=="ADMIN_MASTER"||eAdminAtual).map(p=>`<option value="${escapar(p.id)}" ${perfilInicial===p.id?"selected":""}>${escapar(p.nome||p.id)}</option>`).join("")}
+      </select></div>
+      <div><label>Status</label><select name="status"><option value="ATIVO" ${u.status!=="INATIVO"?"selected":""}>ATIVO</option><option value="INATIVO" ${u.status==="INATIVO"?"selected":""}>INATIVO</option></select></div>
+     </div>
+     <div class="panel-head" style="margin-top:14px"><div><h4>Módulos liberados para este usuário</h4><p class="muted">Você pode aplicar os módulos padrão do perfil e depois personalizar as exceções.</p></div><button type="button" class="secondary" id="aplicarPerfil">Aplicar módulos do perfil</button></div>
+     <div class="form-grid" id="checksUsuario">${checks(modulosIniciais)}</div>
+     <div class="actions" style="margin-top:16px"><button class="primary">Salvar permissões</button><button type="button" class="secondary" id="cancelarEditor">Cancelar</button></div>
+     <div id="msgAcesso" class="message"></div>
+    </form></div>`;
+   el("cancelarEditor").onclick=()=>area.innerHTML="";
+   el("aplicarPerfil").onclick=()=>{
+    const selecionado=todosPerfis.find(p=>p.id===el("perfilUsuario").value);
+    el("checksUsuario").innerHTML=checks(selecionado?.modulos||[]);
+   };
+   el("formAcesso").onsubmit=async e=>{
+    e.preventDefault();
+    const fd=new FormData(e.currentTarget);
+    const uid=String(fd.get("uid")||"").trim();
+    const nome=String(fd.get("nome")||"").trim();
+    const email=String(fd.get("email")||"").trim().toLowerCase();
+    const perfilEscolhido=String(fd.get("perfil")||"");
+    const status=String(fd.get("status")||"ATIVO");
+    const mods=lerChecks(e.currentTarget);
+    if(!uid||/\s/.test(uid))return alert("Informe o UID válido, sem espaços.");
+    if(!nome||!email)return alert("Nome e e-mail são obrigatórios.");
+    if(uid===usuario.uid&&status!=="ATIVO")return alert("Não é permitido desativar a própria conta ADMIN_MASTER.");
+    if(uid===usuario.uid&&perfilEscolhido!=="ADMIN_MASTER")return alert("A conta atualmente autenticada deve permanecer como ADMIN_MASTER.");
+    if(uid!==usuario.uid&&perfilEscolhido==="ADMIN_MASTER")return alert("O perfil ADMIN_MASTER é reservado à conta administradora principal.");
+    const btn=e.currentTarget.querySelector('button[type="submit"],button:not([type])');
+    if(btn){btn.disabled=true;btn.textContent="Salvando...";}
+    try{
+     await setDoc(doc(db,"usuarios",uid),{
+      uid,nome,email,perfil:perfilEscolhido,modulos:mods,status,
+      atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid
+     },{merge:true});
+     alert("Permissões salvas no Firestore.");
+     await mostrarUsuariosPermissoes();
+    }catch(err){
+     const msg=el("msgAcesso");msg.className="message danger";msg.textContent=erro(err);
+     if(btn){btn.disabled=false;btn.textContent="Salvar permissões";}
+    }
+   };
+  }
+
+  function abrirEditorPerfil(p={}){
+   if(p.id==="ADMIN_MASTER")return alert("O perfil ADMIN_MASTER é reservado e não pode ser editado.");
+   area.innerHTML=`<div class="panel"><h3>${p.id?"Editar perfil":"Novo perfil"}</h3>
+    <form id="formPerfil"><div class="form-grid">
+     <div><label>Identificador do perfil *</label><input name="id" required pattern="[A-Z0-9_]+" value="${escapar(p.id||"")}" ${p.id?"readonly":""} placeholder="EX.: COMPRADOR"></div>
+     <div><label>Nome de exibição *</label><input name="nome" required value="${escapar(p.nome||"")}"></div>
+    </div><h4>Módulos padrão</h4><div class="form-grid">${checks(p.modulos||[])}</div>
+    <div class="actions" style="margin-top:16px"><button class="primary">Salvar perfil</button><button type="button" class="secondary" id="cancelarEditor">Cancelar</button></div><div id="msgPerfil" class="message"></div></form></div>`;
+   el("cancelarEditor").onclick=()=>area.innerHTML="";
+   el("formPerfil").onsubmit=async e=>{
+    e.preventDefault();
+    const fd=new FormData(e.currentTarget);
+    const id=String(fd.get("id")||"").trim().toUpperCase();
+    const nome=String(fd.get("nome")||"").trim();
+    const mods=lerChecks(e.currentTarget);
+    if(!/^[A-Z0-9_]+$/.test(id))return alert("Use somente letras maiúsculas, números e underline no identificador.");
+    if(id==="ADMIN_MASTER")return alert("ADMIN_MASTER é reservado.");
+    if(!nome)return alert("Informe o nome do perfil.");
+    try{
+     await setDoc(doc(db,"perfis_acesso",id),{nome,modulos:mods,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid},{merge:true});
+     alert("Perfil salvo. As permissões dos usuários existentes não são alteradas automaticamente. Para atualizar um usuário, abra sua configuração e clique em 'Aplicar módulos do perfil'.");
+     await mostrarUsuariosPermissoes();
+    }catch(err){const msg=el("msgPerfil");msg.className="message danger";msg.textContent=erro(err);}
+   };
+  }
+
+  el("novoAcesso").onclick=()=>abrirEditorUsuario();
+  el("novoPerfil").onclick=()=>abrirEditorPerfil();
+  document.querySelectorAll("[data-editar-usuario]").forEach(b=>b.onclick=()=>abrirEditorUsuario(usuarios.find(u=>u.uid===b.dataset.editarUsuario)));
+  document.querySelectorAll("[data-editar-perfil]").forEach(b=>b.onclick=()=>abrirEditorPerfil(todosPerfis.find(p=>p.id===b.dataset.editarPerfil)));
+ }catch(err){
+  el("content").innerHTML=`<div class="panel"><h3>Não foi possível carregar usuários e perfis</h3><p class="message danger">${escapar(erro(err))}</p><p class="muted">Verifique se as regras do Firestore permitem leitura de <code>usuarios</code> e <code>perfis_acesso</code> para ADMIN_MASTER.</p><button class="secondary" id="tentarUsuarios">Tentar novamente</button></div>`;
+  el("tentarUsuarios").onclick=mostrarUsuariosPermissoes;
+ }
 }
 
 const etapasFluxo=[
