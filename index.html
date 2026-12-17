@@ -208,7 +208,7 @@ const campos={
   ["descricao","Descrição"],
   ["categoria","Categoria","categoria"],
   ["criticidade","Criticidade","criticidade"],
-  ["fabricante","Fabricante"],
+  ["fabricante","Fabricante","marca"],
   ["unidade","Unidade","unidade"],
   ["quantidade","Quantidade","number"],
   ["dataNecessidade","Data necessária","date"],
@@ -271,6 +271,7 @@ const criticidadesPadrao=["Baixa","Média","Alta","Urgente"];
 const categoriasPadrao=["EPI","EPC","Materiais de construção","Ferramentas","Equipamentos","Materiais elétricos","Materiais hidráulicos","Material de escritório","Limpeza e conservação","TI e informática","Peças e componentes","Serviços","Locações","Combustíveis e lubrificantes","Outros"];
 let categorias=[];
 let fornecedores=[];
+let marcas=[];
 let centrosCusto=[];
 let locaisEntrega=[];
 let setores=[];
@@ -647,6 +648,7 @@ async function carregarCadastros(){
  criticidades=[...new Set([...criticidadesPadrao,...personalizadas])];
  categorias=[...new Set([...categoriasPadrao,...ativos.filter(x=>x.tipo==="CATEGORIA").map(x=>x.nome).filter(Boolean)])].sort();
  fornecedores=ativos.filter(x=>["FORNECEDOR","Fornecedor"].includes(x.tipo));
+ marcas=ativos.filter(x=>["MARCA","FABRICANTE"].includes(x.tipo));
  centrosCusto=ativos.filter(x=>["CENTRO_CUSTO","Centro de custo"].includes(x.tipo));
  locaisEntrega=ativos.filter(x=>["LOCAL_ENTREGA","Local de entrega"].includes(x.tipo));
  setores=ativos.filter(x=>["SETOR","Setor"].includes(x.tipo));
@@ -659,6 +661,7 @@ function campoHTML(f){
  const listas={
   unidade:unidades,criticidade:criticidades,categoria:categorias,
   fornecedor:fornecedores.map(x=>x.nomeFantasia||x.nome||x.razaoSocial).filter(Boolean),
+  marca:marcas.map(x=>x.nome).filter(Boolean),
   centroCusto:centrosCusto.map(x=>x.nome).filter(Boolean),
   localEntrega:locaisEntrega.map(x=>x.nome).filter(Boolean),
   setor:setores.map(x=>x.nome).filter(Boolean)
@@ -672,7 +675,7 @@ function campoHTML(f){
    ${itens.map(i=>`<option value="${escapar(i.nome)}" data-id="${escapar(i.id)}" data-codigo="${escapar(i.codigo||"")}">${escapar(i.codigo?i.codigo+" — ":"")}${escapar(i.nome)}</option>`).join("")}
   </select><div id="painelStatusEstoque" class="note stock-note">Selecione um item para consultar o saldo atual, mínimo e máximo.</div></div>`;
  }
- if(tipo==="unidade"||tipo==="criticidade"||tipo==="categoria"||tipo==="fornecedor"||tipo==="centroCusto"||tipo==="localEntrega"||tipo==="setor"||tipo==="select"){
+ if(tipo==="unidade"||tipo==="criticidade"||tipo==="categoria"||tipo==="fornecedor"||tipo==="marca"||tipo==="centroCusto"||tipo==="localEntrega"||tipo==="setor"||tipo==="select"){
   const lista=tipo==="select"?opcoes:(listas[tipo]||[]);
   return `<div><label>${nome}</label><select name="${chave}" ${["categoria"].includes(tipo)?"":"required"}>
    <option value="">${tipo==="categoria"?"Opcional — selecione":"Selecione uma opção cadastrada"}</option>
@@ -988,11 +991,12 @@ async function mostrarCadastros(){
  try{await carregarCadastros()}catch(e){el("content").innerHTML=`<div class="panel danger">${escapar(erro(e))}</div>`;return;}
  el("content").innerHTML=`
   <h2>Cadastro Geral</h2>
-  <p class="muted">Base única de referência para itens, fornecedores, categorias, unidades e locais utilizados nos módulos.</p>
+  <p class="muted">Base única de referência para itens, fornecedores, fabricantes / marcas, categorias, unidades e locais utilizados nos módulos.</p>
   <div class="note"><b>Regra de uso:</b> requisições, cotações, pedidos, recebimentos e financeiro devem selecionar registros desta base. Evite digitação livre para nomes padronizados.</div>
   <div class="tabs">
    <button data-aba="itens" class="${abaCadastro==="itens"?"active":""}">Itens</button>
    <button data-aba="fornecedores" class="${abaCadastro==="fornecedores"?"active":""}">Fornecedores</button>
+   <button data-aba="marcas" class="${abaCadastro==="marcas"?"active":""}">Fabricantes / Marcas</button>
    <button data-aba="categorias" class="${abaCadastro==="categorias"?"active":""}">Categorias</button>
    <button data-aba="unidades" class="${abaCadastro==="unidades"?"active":""}">Unidades universais</button>
    <button data-aba="criticidades" class="${abaCadastro==="criticidades"?"active":""}">Criticidades</button>
@@ -1003,6 +1007,7 @@ async function mostrarCadastros(){
  document.querySelectorAll("[data-aba]").forEach(b=>b.onclick=()=>{abaCadastro=b.dataset.aba;mostrarCadastros()});
  if(abaCadastro==="itens")mostrarItens();
  if(abaCadastro==="fornecedores")mostrarFornecedores();
+ if(abaCadastro==="marcas")mostrarMarcas();
  if(abaCadastro==="categorias")mostrarOpcoes("CATEGORIA","Categorias de itens e serviços",categoriasPadrao);
  if(abaCadastro==="unidades")mostrarOpcoes("UNIDADE","Unidades adicionais (as universais já estão disponíveis)",unidades.filter(x=>!unidadesPadrao.includes(x)));
  if(abaCadastro==="criticidades")mostrarOpcoes("CRITICIDADE","Criticidades",criticidades.filter(x=>!criticidadesPadrao.includes(x)));
@@ -1024,7 +1029,7 @@ function mostrarItens(){
   <div><label>Código</label><input name="codigo" required></div><div><label>Item</label><input name="nome" required></div>
   <div class="full"><label>Descrição</label><textarea name="descricao"></textarea></div>
   <div><label>Categoria</label><select name="categoria"><option value="">Selecione</option>${categorias.map(x=>`<option>${escapar(x)}</option>`).join("")}</select></div>
-  <div><label>Fabricante (opcional)</label><input name="fabricante"></div>
+  <div><label>Fabricante / Marca (opcional)</label><select name="fabricante"><option value="">Selecione</option>${marcas.map(x=>`<option>${escapar(x.nome)}</option>`).join("")}</select></div>
   <div><label>Unidade padrão</label><select name="unidade"><option value="">Selecione</option>${unidades.map(x=>`<option>${escapar(x)}</option>`).join("")}</select></div>
  </div><div class="actions"><button type="button" class="secondary" id="cancelarItem">Cancelar</button><button class="primary" id="salvarItem">Salvar item</button></div><div id="mensagemItem" class="message"></div></form></div>`;
  itensSelecionados.clear();desenharItens();el('selecionarItens').onclick=()=>{const all=itens.every(i=>itensSelecionados.has(i.id));itens.forEach(i=>all?itensSelecionados.delete(i.id):itensSelecionados.add(i.id));desenharItens()};el('excluirItens').onclick=async()=>{if(!admin())return alert('Somente ADMIN_MASTER pode excluir.');const ids=[...itensSelecionados];if(!ids.length||!confirm(`Excluir permanentemente ${ids.length} item(ns) do catálogo? Requisições antigas não serão apagadas, mas não poderão mais selecionar estes itens.`))return;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,'cadastros',id)));await lote.commit()}itensSelecionados.clear();await carregarCadastros();desenharItens();alert('Itens selecionados excluídos.')}catch(e){alert(erro(e))}};el("modeloCSV").onclick=baixarModelo;el("importarArquivo").onclick=()=>el("arquivoItens").click();el("arquivoItens").onchange=importarItens;el("novoItem").onclick=abrirFormularioItem;el("cancelarItem").onclick=()=>el("painelItem").classList.add("hidden");el("formItem").onsubmit=salvarItem;
@@ -1065,9 +1070,52 @@ async function importarItens(e){
 }
 
 async function mostrarFornecedores(){
- const lista=fornecedores.filter(x=>dentroPeriodoGlobal(x,"cadastros"));el("areaCadastro").innerHTML=`<div class="panel"><div class="panel-head"><h3>Base de fornecedores</h3><button class="primary" id="novoFornecedor">+ Cadastrar fornecedor</button></div><div class="table-wrap"><table><thead><tr><th>Razão social / Nome</th><th>Nome fantasia</th><th>CNPJ/CPF</th><th>Contato</th><th>E-mail</th><th>Telefone</th></tr></thead><tbody>${lista.length?lista.map(x=>`<tr><td>${escapar(x.razaoSocial||x.nome||"")}</td><td>${escapar(x.nomeFantasia||"")}</td><td>${escapar(x.cnpj||x.documento||"")}</td><td>${escapar(x.contato||"")}</td><td>${escapar(x.email||"")}</td><td>${escapar(x.telefone||"")}</td></tr>`).join(""):`<tr><td colspan="6" class="empty">Nenhum fornecedor cadastrado.</td></tr>`}</tbody></table></div></div><div class="panel hidden" id="painelFornecedor"><h3>Novo fornecedor</h3><form id="formFornecedor"><div class="form-grid"><div><label>Razão social *</label><input name="razaoSocial" required></div><div><label>Nome fantasia</label><input name="nomeFantasia"></div><div><label>CNPJ / CPF</label><input name="cnpj"></div><div><label>Contato</label><input name="contato"></div><div><label>E-mail</label><input name="email" type="email"></div><div><label>Telefone</label><input name="telefone"></div><div class="full"><label>Endereço</label><input name="endereco"></div><div><label>Cidade</label><input name="cidade"></div><div><label>UF</label><input name="uf" maxlength="2"></div><div class="full"><label>Observação</label><textarea name="observacao"></textarea></div></div><div class="actions"><button type="button" class="secondary" id="cancelarFornecedor">Cancelar</button><button class="primary">Salvar fornecedor</button></div><div id="msgFornecedor" class="message"></div></form></div>`;
+ const lista=fornecedores.filter(x=>dentroPeriodoGlobal(x,"cadastros"));el("areaCadastro").innerHTML=`<div class="panel"><div class="panel-head"><h3>Base de fornecedores</h3><div class="toolbar"><button class="secondary" id="importarFornecedores">Importar CSV / Excel</button><input id="arquivoFornecedores" type="file" accept=".csv,.xlsx,.xls" class="hidden"><button class="primary" id="novoFornecedor">+ Cadastrar fornecedor</button></div></div><div class="table-wrap"><table><thead><tr><th>Razão social / Nome</th><th>Nome fantasia</th><th>CNPJ/CPF</th><th>Contato</th><th>E-mail</th><th>Telefone</th></tr></thead><tbody>${lista.length?lista.map(x=>`<tr><td>${escapar(x.razaoSocial||x.nome||"")}</td><td>${escapar(x.nomeFantasia||"")}</td><td>${escapar(x.cnpj||x.documento||"")}</td><td>${escapar(x.contato||"")}</td><td>${escapar(x.email||"")}</td><td>${escapar(x.telefone||"")}</td></tr>`).join(""):`<tr><td colspan="6" class="empty">Nenhum fornecedor cadastrado.</td></tr>`}</tbody></table></div></div><div class="panel hidden" id="painelFornecedor"><h3>Novo fornecedor</h3><form id="formFornecedor"><div class="form-grid"><div><label>Razão social *</label><input name="razaoSocial" required></div><div><label>Nome fantasia</label><input name="nomeFantasia"></div><div><label>CNPJ / CPF</label><input name="cnpj"></div><div><label>Contato</label><input name="contato"></div><div><label>E-mail</label><input name="email" type="email"></div><div><label>Telefone</label><input name="telefone"></div><div class="full"><label>Endereço</label><input name="endereco"></div><div><label>Cidade</label><input name="cidade"></div><div><label>UF</label><input name="uf" maxlength="2"></div><div class="full"><label>Observação</label><textarea name="observacao"></textarea></div></div><div class="actions"><button type="button" class="secondary" id="cancelarFornecedor">Cancelar</button><button class="primary">Salvar fornecedor</button></div><div id="msgFornecedor" class="message"></div></form></div>`;
  el("novoFornecedor").onclick=()=>el("painelFornecedor").classList.remove("hidden");el("cancelarFornecedor").onclick=()=>el("painelFornecedor").classList.add("hidden");el("formFornecedor").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget).entries());try{const chave=normalizar(d.cnpj);if(chave&&fornecedores.some(x=>normalizar(x.cnpj||x.documento)===chave))throw new Error("Já existe fornecedor com esse CNPJ/CPF.");await addDoc(collection(db,"cadastros"),{...d,nome:d.razaoSocial,tipo:"FORNECEDOR",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});await mostrarCadastros();}catch(err){el("msgFornecedor").textContent=erro(err);}};
+ el("importarFornecedores").onclick=()=>el("arquivoFornecedores").click();el("arquivoFornecedores").onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{const r=await importarBaseCadastros(f,"FORNECEDOR");alert(`Fornecedores: ${r.incluidos} incluídos, ${r.atualizados} atualizados e ${r.duplicados} repetidos consolidados.`);await mostrarCadastros();}catch(err){alert(erro(err));}finally{e.target.value="";}};
 }
+async function importarBaseCadastros(arquivo,tipo){
+ if(!admin())throw new Error("Somente ADMIN_MASTER pode importar cadastros.");
+ if(!window.XLSX)throw new Error("Leitor Excel indisponível. Atualize a página.");
+ const wb=XLSX.read(await arquivo.arrayBuffer(),{type:"array"});
+ const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});
+ if(!rows.length)throw new Error("A planilha está vazia.");
+ const nomes=[];
+ for(const row of rows){
+  const vals=Object.entries(row).map(([k,v])=>({k:normalizar(k),v:String(v??"").trim()}));
+  let nome="";
+  const chaves=tipo==="FORNECEDOR"?["fornecedor","nome","razaosocial","nomefantasia","empresa"]:["marca","fabricante","nome"];
+  for(const chave of chaves){const achado=vals.find(x=>x.k===chave&&x.v);if(achado){nome=achado.v;break;}}
+  if(!nome){const achado=vals.find(x=>x.v);nome=achado?.v||"";}
+  if(nome)nomes.push(nome);
+ }
+ const unicos=new Map();let duplicados=0;
+ for(const nome of nomes){const chave=normalizar(nome);if(unicos.has(chave)){duplicados++;continue;}unicos.set(chave,nome.trim());}
+ if(!unicos.size)throw new Error("Nenhum nome válido encontrado. Use uma coluna chamada Fornecedor ou Marca.");
+ const snap=await getDocs(collection(db,"cadastros"));
+ const existentes=snap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.tipo===tipo);
+ const porNome=new Map(existentes.map(x=>[normalizar(x.nome||x.nomeFantasia||x.razaoSocial),x]));
+ let incluidos=0,atualizados=0;const lista=[...unicos.values()];
+ for(let i=0;i<lista.length;i+=300){
+  const lote=writeBatch(db);
+  for(const nome of lista.slice(i,i+300)){
+   const existente=porNome.get(normalizar(nome));
+   const dados=tipo==="FORNECEDOR"?{tipo,nome,razaoSocial:nome,nomeFantasia:nome,ativo:true,origemImportacao:arquivo.name,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid}:{tipo,nome,ativo:true,origemImportacao:arquivo.name,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid};
+   if(existente){lote.set(doc(db,"cadastros",existente.id),dados,{merge:true});atualizados++;}
+   else{const ref=doc(collection(db,"cadastros"));lote.set(ref,{...dados,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});incluidos++;}
+  }
+  await lote.commit();
+ }
+ await carregarCadastros();return {incluidos,atualizados,duplicados};
+}
+async function mostrarMarcas(){
+ const lista=marcas.filter(x=>dentroPeriodoGlobal(x,"cadastros")).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),"pt-BR"));
+ el("areaCadastro").innerHTML=`<div class="panel"><div class="panel-head"><div><h3>Base de fabricantes e marcas</h3><small class="muted">Cadastro mestre compartilhado com os campos de fabricante nas requisições e itens.</small></div><div class="toolbar"><button class="secondary" id="importarMarcas">Importar CSV / Excel</button><input id="arquivoMarcas" type="file" accept=".csv,.xlsx,.xls" class="hidden"><button class="primary" id="novaMarca">+ Nova marca</button></div></div><div class="note">Importe uma coluna chamada <b>Marca</b> ou <b>Fabricante</b>. Nomes repetidos são consolidados automaticamente; marcas existentes são reativadas e atualizadas, sem criar duplicidade.</div><div id="msgMarcas" class="message"></div><div class="table-wrap"><table><thead><tr><th>Fabricante / Marca</th><th>Situação</th></tr></thead><tbody>${lista.length?lista.map(x=>`<tr><td>${escapar(x.nome)}</td><td>${x.ativo===false?"Inativa":"Ativa"}</td></tr>`).join(""):`<tr><td colspan="2" class="empty">Nenhuma marca cadastrada.</td></tr>`}</tbody></table></div></div><div class="panel hidden" id="painelNovaMarca"><h3>Nova marca</h3><form id="formNovaMarca" class="toolbar"><input name="nome" placeholder="Nome da marca" required><button class="primary">Salvar marca</button><button type="button" class="secondary" id="cancelarNovaMarca">Cancelar</button></form></div>`;
+ el("importarMarcas").onclick=()=>el("arquivoMarcas").click();el("arquivoMarcas").onchange=async e=>{const f=e.target.files?.[0];if(!f)return;const msg=el("msgMarcas");try{const r=await importarBaseCadastros(f,"MARCA");await carregarCadastros();await mostrarMarcas();const msg=el("msgMarcas");msg.className="message success";msg.textContent=`Importação concluída: ${r.incluidos} incluídas, ${r.atualizados} atualizadas e ${r.duplicados} repetidas consolidadas.`;}catch(err){msg.className="message danger";msg.textContent=erro(err);}finally{e.target.value="";}};
+ el("novaMarca").onclick=()=>el("painelNovaMarca").classList.remove("hidden");el("cancelarNovaMarca").onclick=()=>el("painelNovaMarca").classList.add("hidden");
+ el("formNovaMarca").onsubmit=async e=>{e.preventDefault();const nome=new FormData(e.currentTarget).get("nome").trim();try{if(marcas.some(x=>normalizar(x.nome)===normalizar(nome)))throw new Error("Essa marca já está cadastrada.");await addDoc(collection(db,"cadastros"),{tipo:"MARCA",nome,ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});await mostrarCadastros();}catch(err){el("msgMarcas").textContent=erro(err);}};
+}
+
 async function mostrarReferencias(){
  const grupos=[{tipo:"SETOR",titulo:"Setores",dados:setores},{tipo:"CENTRO_CUSTO",titulo:"Centros de custo",dados:centrosCusto},{tipo:"LOCAL_ENTREGA",titulo:"Locais de entrega",dados:locaisEntrega}];
  el("areaCadastro").innerHTML=grupos.map(g=>`<div class="panel"><h3>${g.titulo}</h3><form class="toolbar" data-ref-form="${g.tipo}"><input name="nome" placeholder="Nova referência" required><button class="primary">Adicionar</button></form><div class="table-wrap"><table><tbody>${g.dados.map(x=>`<tr><td>${escapar(x.nome)}</td><td>${x.ativo===false?"Inativo":"Ativo"}</td></tr>`).join("")||'<tr><td class="empty">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>`).join("");
