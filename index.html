@@ -283,6 +283,7 @@ let registros=[];
 let registrosSelecionados=new Set();
 let registroEditando=null;
 let itens=[];
+let itensPeriodo=[];
 let unidades=[];
 let criticidades=[];
 
@@ -1087,7 +1088,7 @@ async function mostrarCadastros(){
 }
 
 function mostrarItens(){
- const itensPeriodo=itens.filter(x=>dentroPeriodoGlobal(x,"cadastros"));
+ itensPeriodo=itens.filter(x=>dentroPeriodoGlobal(x,"cadastros"));
  el("areaCadastro").innerHTML=`<div class="panel">
   <div class="panel-head"><div><h3>Catálogo mestre de itens e serviços</h3><small class="muted">Estrutura padrão: Código, Item, Descrição e Categoria.</small></div>
    <div class="toolbar"><button class="secondary" id="selecionarItens">Selecionar todos</button><button class="secondary" id="excluirItens" disabled>Excluir selecionados (0)</button><button class="secondary" id="modeloCSV">Baixar modelo CSV</button><button class="primary" id="importarArquivo">Importar Excel / CSV</button><button class="primary" id="novoItem">+ Novo item</button></div>
@@ -1141,9 +1142,46 @@ async function importarItens(e){
 }
 
 async function mostrarFornecedores(){
- const lista=fornecedores.filter(x=>dentroPeriodoGlobal(x,"cadastros"));el("areaCadastro").innerHTML=`<div class="panel"><div class="panel-head"><h3>Base de fornecedores</h3><button class="primary" id="novoFornecedor">+ Cadastrar fornecedor</button></div><div class="table-wrap"><table><thead><tr><th>Razão social / Nome</th><th>Nome fantasia</th><th>CNPJ/CPF</th><th>Contato</th><th>E-mail</th><th>Telefone</th></tr></thead><tbody>${lista.length?lista.map(x=>`<tr><td>${escapar(x.razaoSocial||x.nome||"")}</td><td>${escapar(x.nomeFantasia||"")}</td><td>${escapar(x.cnpj||x.documento||"")}</td><td>${escapar(x.contato||"")}</td><td>${escapar(x.email||"")}</td><td>${escapar(x.telefone||"")}</td></tr>`).join(""):`<tr><td colspan="6" class="empty">Nenhum fornecedor cadastrado.</td></tr>`}</tbody></table></div></div><div class="panel hidden" id="painelFornecedor"><h3>Novo fornecedor</h3><form id="formFornecedor"><div class="form-grid"><div><label>Razão social *</label><input name="razaoSocial" required></div><div><label>Nome fantasia</label><input name="nomeFantasia"></div><div><label>CNPJ / CPF</label><input name="cnpj"></div><div><label>Contato</label><input name="contato"></div><div><label>E-mail</label><input name="email" type="email"></div><div><label>Telefone</label><input name="telefone"></div><div class="full"><label>Endereço</label><input name="endereco"></div><div><label>Cidade</label><input name="cidade"></div><div><label>UF</label><input name="uf" maxlength="2"></div><div class="full"><label>Observação</label><textarea name="observacao"></textarea></div></div><div class="actions"><button type="button" class="secondary" id="cancelarFornecedor">Cancelar</button><button class="primary">Salvar fornecedor</button></div><div id="msgFornecedor" class="message"></div></form></div>`;
- el("novoFornecedor").onclick=()=>el("painelFornecedor").classList.remove("hidden");el("cancelarFornecedor").onclick=()=>el("painelFornecedor").classList.add("hidden");el("formFornecedor").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget).entries());try{const chave=normalizar(d.cnpj);if(chave&&fornecedores.some(x=>normalizar(x.cnpj||x.documento)===chave))throw new Error("Já existe fornecedor com esse CNPJ/CPF.");await addDoc(collection(db,"cadastros"),{...d,nome:d.razaoSocial,tipo:"FORNECEDOR",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});await mostrarCadastros();}catch(err){el("msgFornecedor").textContent=erro(err);}};
+ const lista=fornecedores.filter(x=>dentroPeriodoGlobal(x,"cadastros"));
+ el("areaCadastro").innerHTML=`
+ <div class="panel">
+  <div class="panel-head"><div><h3>Base de fornecedores</h3><small class="muted">Cadastre individualmente ou atualize a base em lote por Excel/CSV.</small></div>
+   <div class="toolbar">
+    <button class="secondary" id="baixarFornecedores">Baixar fornecedores CSV</button>
+    <button class="secondary" id="modeloFornecedores">Baixar modelo CSV</button>
+    <button class="primary" id="importarFornecedores">Importar Excel / CSV</button>
+    <button class="primary" id="novoFornecedor">+ Cadastrar fornecedor</button>
+   </div>
+  </div>
+  <input id="arquivoFornecedores" type="file" accept=".xlsx,.xls,.csv" class="hidden">
+  <div id="mensagemFornecedores" class="message"></div>
+  <div class="table-wrap"><table><thead><tr><th>Razão social / Nome</th><th>Nome fantasia</th><th>CNPJ/CPF</th><th>Contato</th><th>E-mail</th><th>Telefone</th></tr></thead>
+   <tbody>${lista.length?lista.map(x=>`<tr><td>${escapar(x.razaoSocial||x.nome||"")}</td><td>${escapar(x.nomeFantasia||"")}</td><td>${escapar(x.cnpj||x.documento||"")}</td><td>${escapar(x.contato||"")}</td><td>${escapar(x.email||"")}</td><td>${escapar(x.telefone||"")}</td></tr>`).join(""):`<tr><td colspan="6" class="empty">Nenhum fornecedor cadastrado.</td></tr>`}</tbody>
+  </table></div>
+ </div>
+ <div class="panel hidden" id="painelFornecedor"><h3>Novo fornecedor</h3><form id="formFornecedor"><div class="form-grid">
+  <div><label>Razão social *</label><input name="razaoSocial" required></div><div><label>Nome fantasia</label><input name="nomeFantasia"></div><div><label>CNPJ / CPF</label><input name="cnpj"></div><div><label>Contato</label><input name="contato"></div><div><label>E-mail</label><input name="email" type="email"></div><div><label>Telefone</label><input name="telefone"></div><div class="full"><label>Endereço</label><input name="endereco"></div><div><label>Cidade</label><input name="cidade"></div><div><label>UF</label><input name="uf" maxlength="2"></div><div class="full"><label>Observação</label><textarea name="observacao"></textarea></div>
+ </div><div class="actions"><button type="button" class="secondary" id="cancelarFornecedor">Cancelar</button><button class="primary" id="salvarFornecedor">Salvar fornecedor</button></div><div id="msgFornecedor" class="message"></div></form></div>`;
+ el("novoFornecedor").onclick=()=>{el("formFornecedor").reset();el("msgFornecedor").textContent="";el("painelFornecedor").classList.remove("hidden");el("formFornecedor").elements.razaoSocial.focus()};
+ el("cancelarFornecedor").onclick=()=>el("painelFornecedor").classList.add("hidden");
+ el("baixarFornecedores").onclick=baixarFornecedoresCSV;
+ el("modeloFornecedores").onclick=baixarModeloFornecedores;
+ el("importarFornecedores").onclick=()=>el("arquivoFornecedores").click();
+ el("arquivoFornecedores").onchange=importarFornecedores;
+ el("formFornecedor").onsubmit=async e=>{
+  e.preventDefault();const form=e.currentTarget,b=el("salvarFornecedor"),msg=el("msgFornecedor");b.disabled=true;
+  try{const d=Object.fromEntries(new FormData(form).entries());d.razaoSocial=d.razaoSocial.trim();if(!d.razaoSocial)throw new Error("Informe a razão social/nome.");const chave=normalizar(d.cnpj);if(chave&&fornecedores.some(x=>normalizar(x.cnpj||x.documento)===chave))throw new Error("Já existe fornecedor com esse CNPJ/CPF.");
+   await addDoc(collection(db,"cadastros"),{...d,nome:d.razaoSocial,tipo:"FORNECEDOR",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});
+   await carregarCadastros();await mostrarFornecedores();const m=el("mensagemFornecedores");m.className="message success";m.textContent="Fornecedor cadastrado com sucesso.";
+  }catch(err){msg.className="message danger";msg.textContent=erro(err);}finally{b.disabled=false;}
+ };
 }
+function baixarCSVGenerico(nome,linhas){const csv=linhas.map(l=>l.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=nome;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function baixarModeloFornecedores(){baixarCSVGenerico("modelo_fornecedores.csv",[["Razão Social","Nome Fantasia","CNPJ/CPF","Contato","E-mail","Telefone","Endereço","Cidade","UF","Observação"],["EMPRESA EXEMPLO LTDA","EMPRESA EXEMPLO","00.000.000/0001-00","João","compras@exemplo.com","(11) 0000-0000","Rua Exemplo, 100","São Paulo","SP","Exemplo para substituir"]]);}
+function baixarFornecedoresCSV(){const linhas=[["Razão Social","Nome Fantasia","CNPJ/CPF","Contato","E-mail","Telefone","Endereço","Cidade","UF","Observação"],...fornecedores.map(x=>[x.razaoSocial||x.nome,x.nomeFantasia,x.cnpj||x.documento,x.contato,x.email,x.telefone,x.endereco,x.cidade,x.uf,x.observacao])];baixarCSVGenerico("cadastro_fornecedores.csv",linhas);}
+function mapearFornecedor(row){const d={};Object.entries(row).forEach(([k,v])=>d[normalizar(k)]=String(v??"").trim());const b=(...ks)=>{for(const k of ks)if(d[k])return d[k];return ""};return {razaoSocial:b("razaosocial","razao","nome","empresa","fornecedor"),nomeFantasia:b("nomefantasia","fantasia"),cnpj:b("cnpjcpf","cnpj","cpf","documento"),contato:b("contato","responsavel"),email:b("email","e-mail","correioeletronico"),telefone:b("telefone","fone","celular"),endereco:b("endereco","logradouro"),cidade:b("cidade","municipio"),uf:b("uf","estado"),observacao:b("observacao","obs")};}
+async function importarFornecedores(e){const arquivo=e.target.files?.[0];if(!arquivo)return;const b=el("importarFornecedores"),msg=el("mensagemFornecedores");b.disabled=true;msg.className="message";msg.textContent="Lendo arquivo...";try{if(!window.XLSX)throw new Error("Leitor Excel indisponível. Atualize a página.");const wb=XLSX.read(await arquivo.arrayBuffer(),{type:"array"});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});if(!rows.length)throw new Error("A planilha está vazia.");const dados=rows.map(mapearFornecedor).filter(x=>x.razaoSocial);if(!dados.length)throw new Error("Não encontrei Razão Social/Nome. Use o modelo CSV disponibilizado.");await carregarCadastros();let adicionados=0,duplicados=0;const chaves=new Set(fornecedores.map(x=>normalizar(x.cnpj||x.documento)).filter(Boolean));const nomes=new Set(fornecedores.map(x=>normalizar(x.razaoSocial||x.nome)));for(let i=0;i<dados.length;i+=400){const lote=writeBatch(db);let pendentes=0;for(const d of dados.slice(i,i+400)){const chave=normalizar(d.cnpj);const nome=normalizar(d.razaoSocial);if((chave&&chaves.has(chave))||nomes.has(nome)){duplicados++;continue;}const ref=doc(collection(db,"cadastros"));lote.set(ref,{...d,nome:d.razaoSocial,tipo:"FORNECEDOR",ativo:true,origemImportacao:arquivo.name,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});if(chave)chaves.add(chave);nomes.add(nome);adicionados++;pendentes++;}if(pendentes)await lote.commit();}await carregarCadastros();await mostrarFornecedores();const m=el("mensagemFornecedores");m.className="message success";m.textContent=`Importação concluída: ${adicionados} incluídos e ${duplicados} ignorados por duplicidade de CNPJ/CPF ou nome.`;}catch(err){msg.className="message danger";msg.textContent=erro(err);}finally{b.disabled=false;e.target.value="";}}
+
 async function mostrarReferencias(){
  const grupos=[{tipo:"SETOR",titulo:"Setores",dados:setores},{tipo:"CENTRO_CUSTO",titulo:"Centros de custo",dados:centrosCusto},{tipo:"LOCAL_ENTREGA",titulo:"Locais de entrega",dados:locaisEntrega}];
  el("areaCadastro").innerHTML=grupos.map(g=>`<div class="panel"><h3>${g.titulo}</h3><form class="toolbar" data-ref-form="${g.tipo}"><input name="nome" placeholder="Nova referência" required><button class="primary">Adicionar</button></form><div class="table-wrap"><table><tbody>${g.dados.map(x=>`<tr><td>${escapar(x.nome)}</td><td>${x.ativo===false?"Inativo":"Ativo"}</td></tr>`).join("")||'<tr><td class="empty">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>`).join("");
