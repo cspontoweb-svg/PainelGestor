@@ -193,7 +193,8 @@ const modulos=[
  {id:"financeiro",nome:"Contas a pagar"},
  {id:"cadastros",nome:"Cadastros"},
  {id:"gestao",nome:"Gestão e melhorias"},
- {id:"estoque",nome:"Almoxarifado e ferramentarias"}
+ {id:"estoque",nome:"Almoxarifado e ferramentarias"},
+ {id:"usuarios",nome:"Usuários e permissões"}
 ];
 
 const campos={
@@ -293,9 +294,6 @@ function escapar(v){
  }[c]));
 }
 
-const codigoValidacaoInicial=new URLSearchParams(location.search).get('validacao');
-if(codigoValidacaoInicial){window.addEventListener('DOMContentLoaded',()=>{const aviso=document.createElement('div');aviso.className='panel';aviso.style.margin='16px';aviso.innerHTML=`<b>Consulta de validação</b><p>Código: ${escapar(codigoValidacaoInicial)}</p><p>Entre no Painel Gestor para consultar o registro autenticado correspondente.</p>`;document.body.prepend(aviso);});}
-
 function normalizar(v){
  return String(v??"").normalize("NFD")
   .replace(/[\u0300-\u036f]/g,"")
@@ -303,7 +301,8 @@ function normalizar(v){
 }
 function admin(){return perfil?.perfil==="ADMIN_MASTER"}
 function temAcesso(id){
- if(id==="estoque") return admin() || (Array.isArray(perfil?.modulos) && (perfil.modulos.includes("recebimentos") || perfil.modulos.includes("gestao")));
+ if(id==="usuarios") return admin();
+ if(id==="estoque") return admin() || (Array.isArray(perfil?.modulos) && (perfil.modulos.includes("estoque") || perfil.modulos.includes("estoque_leitura") || perfil.modulos.includes("ferramentas") || perfil.modulos.includes("recebimentos") || perfil.modulos.includes("gestao")));
  return admin()||(Array.isArray(perfil?.modulos)&&perfil.modulos.includes(id));
 }
 function erro(e){
@@ -390,10 +389,38 @@ async function abrirModulo(){
   el("content").innerHTML="<div class='panel'>Acesso não autorizado.</div>";
   return;
  }
+ if(moduloAtual==="usuarios"){await mostrarUsuariosPermissoes();return}
  if(moduloAtual==="cadastros"){mostrarCadastros();return}
  if(moduloAtual==="estoque"){await mostrarEstoque();return}
  if(moduloAtual==="cotacoes"){await mostrarCotacoes();return}
  await mostrarModuloDados(m);
+}
+
+
+const modulosConfiguraveis=[
+ {id:"requisicoes",nome:"Requisições"},{id:"cotacoes",nome:"Cotações"},{id:"pedidos",nome:"Pedidos de compra"},
+ {id:"recebimentos",nome:"Recebimentos"},{id:"fiscal",nome:"Validação fiscal"},{id:"financeiro",nome:"Contas a pagar"},
+ {id:"cadastros",nome:"Cadastros"},{id:"gestao",nome:"Gestão e melhorias"},{id:"estoque",nome:"Estoque / Almoxarifado (gerenciar)"},{id:"estoque_leitura",nome:"Estoque (somente consulta)"},{id:"ferramentas",nome:"Ferramentas"},{id:"aprovacoes",nome:"Aprovações"}
+];
+async function mostrarUsuariosPermissoes(){
+ if(!admin())return;
+ const [us,ps]=await Promise.all([getDocs(collection(db,"usuarios")),getDocs(collection(db,"perfis_acesso"))]);
+ const usuarios=us.docs.map(d=>({uid:d.id,...d.data()}));
+ const perfis=ps.docs.map(d=>({id:d.id,...d.data()}));
+ const padroes=[{id:"RESPONSAVEL",nome:"RESPONSAVEL",modulos:["requisicoes","cadastros","recebimentos"]},{id:"SOLICITANTE",nome:"SOLICITANTE",modulos:["requisicoes"]},{id:"ALMOXARIFE",nome:"ALMOXARIFE",modulos:["estoque","recebimentos","ferramentas"]},{id:"APROVADOR",nome:"APROVADOR",modulos:["requisicoes","aprovacoes"]}];
+ const todosPerfis=[...padroes.map(x=>({...x,...(perfis.find(p=>p.id===x.id)||{})})),...perfis.filter(p=>!padroes.some(x=>x.id===p.id))];
+ el("content").innerHTML=`<div class="panel"><div class="panel-head"><div><h2>Gestão de usuários e permissões</h2><p class="muted">Cadastre perfis, vincule usuários e configure os módulos liberados. Somente ADMIN_MASTER acessa esta tela.</p></div><button class="primary" id="novoAcesso">+ Configurar usuário</button></div><div class="table-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Módulos liberados</th><th>Status</th><th>Ação</th></tr></thead><tbody>${usuarios.map(u=>`<tr><td>${escapar(u.nome||"—")}</td><td>${escapar(u.email||"—")}</td><td>${escapar(u.perfil||"—")}</td><td>${(u.modulos||[]).map(x=>escapar(modulosConfiguraveis.find(m=>m.id===x)?.nome||x)).join(", ")||"—"}</td><td>${escapar(u.status||"—")}</td><td><button class="secondary" data-editar-usuario="${escapar(u.uid)}">Configurar</button></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Nenhum perfil de usuário encontrado.</td></tr>'}</tbody></table></div></div>
+ <div class="panel"><div class="panel-head"><div><h3>Perfis de acesso</h3><p class="muted">Um perfil funciona como modelo de permissões. As exceções individuais podem ser ajustadas no usuário.</p></div><button class="secondary" id="novoPerfil">+ Criar perfil</button></div><div class="table-wrap"><table><thead><tr><th>Perfil</th><th>Módulos padrão</th><th>Ação</th></tr></thead><tbody>${todosPerfis.map(p=>`<tr><td>${escapar(p.nome||p.id)}</td><td>${(p.modulos||[]).map(x=>escapar(modulosConfiguraveis.find(m=>m.id===x)?.nome||x)).join(", ")}</td><td><button class="secondary" data-editar-perfil="${escapar(p.id)}">Editar</button></td></tr>`).join("")}</tbody></table></div></div><div id="editorAcesso"></div>`;
+ const area=el("editorAcesso");
+ function checks(selecionados=[]){return modulosConfiguraveis.map(m=>`<label style="display:flex;gap:8px;align-items:center;padding:7px;border:1px solid var(--border);border-radius:8px"><input type="checkbox" name="modulo" value="${m.id}" ${selecionados.includes(m.id)?"checked":""}>${escapar(m.nome)}</label>`).join("")}
+ function abrirEditorUsuario(u={}){area.innerHTML=`<div class="panel"><h3>${u.uid?"Configurar usuário":"Vincular usuário existente"}</h3><p class="muted">A conta deve existir no Firebase Authentication. Informe o UID gerado no Authentication; esta tela cria/atualiza o perfil no Firestore, não cria senha nem conta de login.</p><form id="formAcesso"><div class="form-grid"><div><label>UID do Firebase Authentication *</label><input name="uid" required value="${escapar(u.uid||"")}" ${u.uid?"readonly":""}></div><div><label>Nome *</label><input name="nome" required value="${escapar(u.nome||"")}"></div><div><label>E-mail *</label><input name="email" type="email" required value="${escapar(u.email||"")}"></div><div><label>Perfil</label><select name="perfil">${todosPerfis.map(p=>`<option value="${escapar(p.id)}" ${(u.perfil||"RESPONSAVEL")===p.id?"selected":""}>${escapar(p.nome||p.id)}</option>`).join("")}</select></div><div><label>Status</label><select name="status"><option value="ATIVO" ${u.status!=="INATIVO"?"selected":""}>ATIVO</option><option value="INATIVO" ${u.status==="INATIVO"?"selected":""}>INATIVO</option></select></div></div><h4>Módulos liberados para este usuário</h4><div class="form-grid">${checks(u.modulos||todosPerfis.find(p=>p.id===(u.perfil||"RESPONSAVEL"))?.modulos||[])}</div><div class="actions" style="margin-top:16px"><button class="primary">Salvar permissões</button><button type="button" class="secondary" id="cancelarEditor">Cancelar</button></div><div id="msgAcesso" class="message"></div></form></div>`;
+ el("cancelarEditor").onclick=()=>area.innerHTML="";
+ el("formAcesso").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget);const uid=String(fd.get("uid")).trim();const mods=[...e.currentTarget.querySelectorAll('input[name="modulo"]:checked')].map(x=>x.value);if(uid===usuario.uid&&fd.get("status")==="INATIVO")return alert("Não é permitido desativar a própria conta ADMIN_MASTER.");try{await setDoc(doc(db,"usuarios",uid),{uid,nome:String(fd.get("nome")).trim(),email:String(fd.get("email")).trim().toLowerCase(),perfil:String(fd.get("perfil")),modulos:mods,status:String(fd.get("status")),atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid},{merge:true});alert("Permissões salvas no Firestore.");await mostrarUsuariosPermissoes()}catch(err){el("msgAcesso").className="message danger";el("msgAcesso").textContent=erro(err)}};
+ }
+ function abrirEditorPerfil(p={}){if(p.id==="ADMIN_MASTER")return alert("O perfil ADMIN_MASTER é reservado e não pode ser editado por este painel.");area.innerHTML=`<div class="panel"><h3>${p.id?"Editar perfil":"Novo perfil"}</h3><form id="formPerfil"><div class="form-grid"><div><label>Identificador do perfil *</label><input name="id" required pattern="[A-Z0-9_]+" value="${escapar(p.id||"")}" ${p.id?"readonly":""} placeholder="EX.: COMPRADOR"></div><div><label>Nome de exibição *</label><input name="nome" required value="${escapar(p.nome||"")}"></div></div><h4>Módulos padrão</h4><div class="form-grid">${checks(p.modulos||[])}</div><div class="actions" style="margin-top:16px"><button class="primary">Salvar perfil</button><button type="button" class="secondary" id="cancelarEditor">Cancelar</button></div><div id="msgPerfil" class="message"></div></form></div>`;el("cancelarEditor").onclick=()=>area.innerHTML="";el("formPerfil").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=String(fd.get("id")).trim().toUpperCase(),mods=[...e.currentTarget.querySelectorAll('input[name="modulo"]:checked')].map(x=>x.value);try{await setDoc(doc(db,"perfis_acesso",id),{nome:String(fd.get("nome")).trim(),modulos:mods,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid},{merge:true});alert("Perfil salvo. Usuários já existentes não são alterados automaticamente; revise suas permissões individuais.");await mostrarUsuariosPermissoes()}catch(err){el("msgPerfil").className="message danger";el("msgPerfil").textContent=erro(err)}}}
+ el("novoAcesso").onclick=()=>abrirEditorUsuario();el("novoPerfil").onclick=()=>abrirEditorPerfil();
+ document.querySelectorAll("[data-editar-usuario]").forEach(b=>b.onclick=()=>abrirEditorUsuario(usuarios.find(u=>u.uid===b.dataset.editarUsuario)));
+ document.querySelectorAll("[data-editar-perfil]").forEach(b=>b.onclick=()=>abrirEditorPerfil(todosPerfis.find(p=>p.id===b.dataset.editarPerfil)));
 }
 
 const etapasFluxo=[
@@ -407,9 +434,9 @@ const etapasFluxo=[
 function dataMs(v){if(!v)return 0;if(v.toDate)return v.toDate().getTime();const d=new Date(v);return Number.isNaN(d.getTime())?0:d.getTime()}
 function tempoEtapa(r){const t=dataMs(r.etapaIniciadaEm||r.criadoEm);if(!t)return "—";let ms=Math.max(0,Date.now()-t);const dias=Math.floor(ms/86400000),horas=Math.floor(ms%86400000/3600000);return `${dias}d ${horas}h`}
 function codigoUnico(prefix){const d=new Date();const data=d.toISOString().slice(0,10).replaceAll('-','');const aleatorio=(crypto.randomUUID?crypto.randomUUID().replaceAll('-','').slice(0,8):Math.random().toString(36).slice(2,10)).toUpperCase();return `${prefix}-${data}-${aleatorio}`}
-function urlQr(codigo){const alvo=`https://cspontoweb-svg.github.io/PainelGestor/?validacao=${encodeURIComponent(codigo)}`;return `https://quickchart.io/qr?size=180&text=${encodeURIComponent(alvo)}`}
 function renderConfigSla(configs=[]){const box=el('configSla');if(!box)return;const porId=Object.fromEntries(configs.map(x=>[x.id,x.horas]));box.innerHTML=etapasFluxo.map(x=>`<div><label>${x.nome} — horas para SLA</label><input type="number" min="1" step="1" data-sla="${x.id}" value="${porId[x.id]??''}" placeholder="Não configurado"></div>`).join('')+(admin()?'<div class="full actions"><button class="primary" id="salvarSla">Salvar metas de SLA</button></div>':'<p class="muted full">Somente ADMIN_MASTER pode configurar as metas.</p>');const b=el('salvarSla');if(b)b.onclick=async()=>{try{for(const inp of box.querySelectorAll('[data-sla]')){const id=inp.dataset.sla;const horas=Number(inp.value);if(inp.value&&(!Number.isFinite(horas)||horas<1))throw new Error('Informe horas válidas.');if(inp.value)await setDoc(doc(db,'sla_config',id),{modulo:id,horas,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});}alert('Metas de SLA atualizadas.');await carregarDashboardDados()}catch(e){alert(erro(e))}}}
 async function decidirEtapa(moduloId,registroId,decisao){
+ if(!admin()&&!(perfil?.modulos||[]).includes("aprovacoes"))throw new Error("Seu usuário não possui permissão de aprovação.");
  const atual=registros.find(x=>x.id===registroId);if(!atual)return alert('Registro não encontrado.');
  const etapa=etapasFluxo.find(x=>x.id===moduloId);if(!etapa)return;
  const statusFinal=decisao==='aprovar'?(moduloId==='financeiro'?'Finalizado':'Aprovado'):decisao==='recusar'?'Recusado':'Cancelado';
@@ -417,7 +444,7 @@ async function decidirEtapa(moduloId,registroId,decisao){
  const motivo=(decisao==='aprovar'?'':prompt(`Informe a justificativa para ${statusFinal.toLowerCase()}:`)||'').trim();if(decisao!=='aprovar'&&!motivo)return alert('A justificativa é obrigatória.');
  if(!confirm(`Confirma ${statusFinal.toLowerCase()} este registro? A decisão ficará vinculada ao seu usuário.`))return;
  const agora=serverTimestamp(),codigo=codigoUnico('APR'),uid=usuario.uid;
- const aprovacao={codigo,decisao:statusFinal,aprovadorNome:perfil?.nome||usuario.email,aprovadorEmail:usuario.email,aprovadorUid:uid,aprovadoEm:agora,justificativa:motivo,qrUrl:urlQr(codigo)};
+ const aprovacao={codigo,decisao:statusFinal,aprovadorNome:perfil?.nome||usuario.email,aprovadorEmail:usuario.email,aprovadorUid:uid,aprovadoEm:agora,justificativa:motivo};
  const lote=writeBatch(db);const origem=doc(db,moduloId,registroId);
  let proximoDocumentoId=null;let proximoModulo=null;
  if(decisao==='aprovar'&&etapa.proximo!=='finalizado'){const prefix={cotacoes:'COT',pedidos:'OC',recebimentos:'REC',fiscal:'FIS',financeiro:'FIN'}[etapa.proximo];proximoDocumentoId=`${prefix}-${registroId}`;proximoModulo=etapa.proximo;}
@@ -436,10 +463,7 @@ async function decidirEtapa(moduloId,registroId,decisao){
  }
  await lote.commit();alert(`${statusFinal}. ${decisao==='aprovar'?(etapa.proximo==='finalizado'?'Processo finalizado.':'Próxima etapa criada automaticamente.'):'Processo encerrado nesta etapa.'}\nIdentificação: ${codigo}`);await carregarRegistros({id:moduloId});
 }
-function botoesFluxo(r,moduloId){if(!etapasFluxo.some(x=>x.id===moduloId))return '<span class="muted">Acompanhamento</span>';const encerrado=/aprovad|recusad|reprovad|cancelad|finalizad|pago|conclu/i.test(String(r.status||''));if(encerrado)return r.aprovacao?`<small>${escapar(r.aprovacao.codigo||'')}</small>`:'<span class="muted">Etapa encerrada</span>';return `<div class="toolbar"><button class="primary" data-aprovar="${escapar(r.id)}">${moduloId==='financeiro'?'Validar e finalizar':'Validar e avançar'}</button><button class="secondary" data-recusar="${escapar(r.id)}">Recusar</button><button class="secondary" data-cancelar="${escapar(r.id)}">Cancelar</button></div>`}
-
-async function consultarCodigoValidacao(codigo){
- try{const snap=await getDocs(query(collection(db,'historico_fluxo'),where('codigoEvento','==',codigo)));const alvo=el('content');if(!alvo)return;const registro=snap.docs[0]?.data();const box=document.createElement('div');box.className='panel';box.innerHTML=registro?`<h3>Validação localizada</h3><p><b>Código:</b> ${escapar(codigo)}</p><p><b>Etapa:</b> ${escapar(registro.modulo)}</p><p><b>Decisão:</b> ${escapar(registro.acao)}</p><p><b>Responsável:</b> ${escapar(registro.usuarioNome||registro.usuarioEmail)}</p><p><b>Documento:</b> ${escapar(registro.documentoId)}</p>`:`<h3>Validação não localizada</h3><p>Não foi encontrado registro para o código ${escapar(codigo)}.</p>`;alvo.prepend(box);}catch(e){console.warn('Consulta QR:',e)}}
+function botoesFluxo(r,moduloId){if(!admin()&&!(perfil?.modulos||[]).includes("aprovacoes"))return '<span class="muted">Somente consulta — sem permissão para aprovar</span>';if(!etapasFluxo.some(x=>x.id===moduloId))return '<span class="muted">Acompanhamento</span>';const encerrado=/aprovad|recusad|reprovad|cancelad|finalizad|pago|conclu/i.test(String(r.status||''));if(encerrado)return r.aprovacao?`<small>${escapar(r.aprovacao.codigo||'')}</small>`:'<span class="muted">Etapa encerrada</span>';return `<div class="toolbar"><button class="primary" data-aprovar="${escapar(r.id)}">${moduloId==='financeiro'?'Validar e finalizar':'Validar e avançar'}</button><button class="secondary" data-recusar="${escapar(r.id)}">Recusar</button><button class="secondary" data-cancelar="${escapar(r.id)}">Cancelar</button></div>`}
 
 async function mostrarDashboard(){
  el("content").innerHTML=`<h2>Visão gerencial</h2><p class="muted">Painel executivo integrado: volume operacional, pendências, prazos e posição de estoque.</p>
@@ -450,7 +474,6 @@ async function mostrarDashboard(){
  <div class="panel"><h3>Resumo por módulo</h3><div class="table-wrap"><table><thead><tr><th>Módulo</th><th>Registros no período</th><th>Pendências / atenção</th></tr></thead><tbody id="resumoDash"></tbody></table></div></div>`;
  el('atualizarDash').onclick=()=>{if(el('periodoDash').value==='custom'&&el('periodoDashInicio').value&&el('periodoDashFim').value&&el('periodoDashInicio').value>el('periodoDashFim').value)return alert('A data inicial não pode ser posterior à data final.');carregarDashboardDados()};el('periodoDash').onchange=()=>{const c=el('periodoDash').value==='custom';el('periodoDashInicio').style.display=c?'block':'none';el('periodoDashFim').style.display=c?'block':'none';if(!c)carregarDashboardDados()};el('visaoDash').onchange=()=>desenharDashboard(window.dadosDashboard||{});
  await carregarDashboardDados();
- if(codigoValidacaoInicial)await consultarCodigoValidacao(codigoValidacaoInicial);
 }
 async function carregarDashboardDados(){
  const periodo=el('periodoDash')?.value||'30';const dias=Number(periodo);let corte=0,fimPeriodo=Date.now();if(periodo==='custom'){const ini=el('periodoDashInicio')?.value,fim=el('periodoDashFim')?.value;if(ini)corte=new Date(ini+'T00:00:00').getTime();if(fim)fimPeriodo=new Date(fim+'T23:59:59.999').getTime()}else if(periodo==='mes'){const d=new Date();corte=new Date(d.getFullYear(),d.getMonth(),1).getTime()}else if(periodo==='mesAnterior'){const d=new Date();corte=new Date(d.getFullYear(),d.getMonth()-1,1).getTime();fimPeriodo=new Date(d.getFullYear(),d.getMonth(),1).getTime()-1}else if(periodo==='ano'){const d=new Date();corte=new Date(d.getFullYear(),0,1).getTime()}else if(dias)corte=new Date(new Date().setHours(0,0,0,0)-Math.max(0,dias-1)*86400000).getTime();
@@ -810,8 +833,8 @@ async function carregarRegistros(modulo){
 function registrosFiltrados(){const termo=(el("filtroTabela")?.value||"").toLowerCase();const lista=registros.filter(r=>JSON.stringify(r).toLowerCase().includes(termo)&&dentroPeriodoGlobal(r,moduloAtual));if(moduloAtual==="requisicoes")lista.sort((a,b)=>dataParaMs(b.dataSolicitacao||b.criadoEm)-dataParaMs(a.dataSolicitacao||a.criadoEm));return lista;}
 function desenharTabela(){
  const lista=campos[moduloAtual]||[];const visiveis=moduloAtual==="requisicoes"?[["dataSolicitacao","Data solicitação"],["solicitante","Solicitante"],["itemCodigo","ID item"],["descricao","Descrição"],["quantidade","Quantidade"],["estoqueStatus","Situação do estoque"],["localEntrega","Local de entrega"]]:lista.slice(0,5);const filtrados=registrosFiltrados();
- el("cabecalhoTabela").innerHTML=`<tr><th><input class="row-select" type="checkbox" id="checkTodos" title="Selecionar todos os exibidos"></th>${visiveis.map(f=>`<th>${f[1]}</th>`).join("")}<th>Status</th><th>Tempo na etapa</th><th>Rastreabilidade / ação</th><th>ID do registro</th></tr>`;
- el("corpoTabela").innerHTML=filtrados.length?filtrados.map(r=>`<tr><td><input class="row-select" type="checkbox" data-registro="${escapar(r.id)}" ${registrosSelecionados.has(r.id)?'checked':''}></td>${visiveis.map(f=>`<td>${f[0]==="dataSolicitacao"?escapar(formatarDataBR(r[f[0]])):f[0]==="estoqueStatus"?`<span class="status">${escapar(r[f[0]]|| (r.historicoImportado?"HISTÓRICO — SEM CONSULTA RETROATIVA":"Não consultado"))}</span>`:escapar(r[f[0]]??(f[0]==="itemCodigo"?r.item:"—"))}</td>`).join("")}<td><span class="status">${escapar(r.status||'Em análise')}</span></td><td>${escapar(tempoEtapa(r))}</td><td>${r.aprovacao?'':`<button class="secondary" data-editar="${escapar(r.id)}">Editar dados</button>`}${botoesFluxo(r,moduloAtual)}${r.aprovacao?.qrUrl?`<br><a target="_blank" rel="noopener" href="${escapar(r.aprovacao.qrUrl)}">QR da validação</a>`:''}</td><td><span class="status">${escapar(r.id.slice(0,8))}</span></td></tr>`).join(""):`<tr><td class="empty" colspan="${visiveis.length+5}">Nenhum registro encontrado.</td></tr>`;
+ el("cabecalhoTabela").innerHTML=`<tr><th><input class="row-select" type="checkbox" id="checkTodos" title="Selecionar todos os exibidos"></th>${visiveis.map(f=>`<th>${f[1]}</th>`).join("")}<th>Status</th><th>Tempo na etapa</th><th>Aprovado por</th><th>Rastreabilidade / ação</th><th>ID do registro</th></tr>`;
+ el("corpoTabela").innerHTML=filtrados.length?filtrados.map(r=>{const aprov=r.aprovacao||{};const nomeAprovador=aprov.aprovadorNome||r.aprovadorNome||r.aprovadoPorNome||aprov.aprovadorEmail||r.aprovadorEmail||r.aprovadoPorEmail||'';const dataAprovacao=aprov.aprovadoEm||r.aprovadoEm||r.dataAprovacao;return `<tr><td><input class="row-select" type="checkbox" data-registro="${escapar(r.id)}" ${registrosSelecionados.has(r.id)?'checked':''}></td>${visiveis.map(f=>`<td>${f[0]==="dataSolicitacao"?escapar(formatarDataBR(r[f[0]])):f[0]==="estoqueStatus"?`<span class="status">${escapar(r[f[0]]|| (r.historicoImportado?"HISTÓRICO — SEM CONSULTA RETROATIVA":"Não consultado"))}</span>`:escapar(r[f[0]]??(f[0]==="itemCodigo"?r.item:"—"))}</td>`).join("")}<td><span class="status">${escapar(r.status||'Em análise')}</span></td><td>${escapar(tempoEtapa(r))}</td><td>${nomeAprovador?`<b>${escapar(nomeAprovador)}</b>${dataAprovacao?`<br><small>${escapar(formatarDataBR(dataAprovacao))}</small>`:''}`:(/aprovad|finalizad|conclu/i.test(String(r.status||''))?'<span class="muted">Não identificado no histórico</span>':'<span class="muted">Pendente</span>')}</td><td>${r.aprovacao?'':`<button class="secondary" data-editar="${escapar(r.id)}">Editar dados</button>`}${botoesFluxo(r,moduloAtual)}${aprov.codigo?`<br><small>${escapar(aprov.codigo)}</small>`:''}</td><td><span class="status">${escapar(r.id.slice(0,8))}</span></td></tr>`}).join(""):`<tr><td class="empty" colspan="${visiveis.length+6}">Nenhum registro encontrado.</td></tr>`;
  el('checkTodos').checked=filtrados.length>0&&filtrados.every(r=>registrosSelecionados.has(r.id));el('checkTodos').onchange=e=>{filtrados.forEach(r=>e.target.checked?registrosSelecionados.add(r.id):registrosSelecionados.delete(r.id));desenharTabela()};
  document.querySelectorAll('[data-registro]').forEach(c=>c.onchange=()=>{c.checked?registrosSelecionados.add(c.dataset.registro):registrosSelecionados.delete(c.dataset.registro);atualizarBotaoExcluir()});
  document.querySelectorAll('[data-editar]').forEach(b=>b.onclick=()=>{const r=registros.find(x=>x.id===b.dataset.editar);if(!r)return;registroEditando=r.id;const f=el('formRegistro');for(const [k,v] of Object.entries(r)){if(f.elements[k]&&v!==undefined&&v!==null)f.elements[k].value=typeof v==='object'&&v.toDate?v.toDate().toISOString().slice(0,10):v;}if(moduloAtual==='requisicoes')preencherItem().catch(e=>console.warn(e));el('painelFormulario').classList.remove('hidden');el('painelFormulario').scrollIntoView({behavior:'smooth'});});
