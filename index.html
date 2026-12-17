@@ -283,6 +283,7 @@ let registros=[];
 let registrosSelecionados=new Set();
 let registroEditando=null;
 let itens=[];
+let itensPeriodo=[]; // lista filtrada compartilhada entre renderização e seleção
 let unidades=[];
 let criticidades=[];
 
@@ -1078,7 +1079,7 @@ async function mostrarCadastros(){
 }
 
 function mostrarItens(){
- const itensPeriodo=itens.filter(x=>dentroPeriodoGlobal(x,"cadastros"));
+ itensPeriodo=itens.filter(x=>dentroPeriodoGlobal(x,"cadastros"));
  el("areaCadastro").innerHTML=`<div class="panel">
   <div class="panel-head"><div><h3>Catálogo mestre de itens e serviços</h3><small class="muted">Estrutura padrão: Código, Item, Descrição e Categoria.</small></div>
    <div class="toolbar"><button class="secondary" id="selecionarItens">Selecionar todos</button><button class="secondary" id="excluirItens" disabled>Excluir selecionados (0)</button><button class="secondary" id="modeloCSV">Baixar modelo CSV</button><button class="primary" id="importarArquivo">Importar Excel / CSV</button><button class="primary" id="novoItem">+ Novo item</button></div>
@@ -1102,7 +1103,7 @@ function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;tbo
  tbody.querySelectorAll('[data-item]').forEach(c=>c.onchange=()=>{c.checked?itensSelecionados.add(c.dataset.item):itensSelecionados.delete(c.dataset.item);atualizar()});
  const todos=el('todosItens');if(todos){todos.checked=itens.length>0&&itens.every(i=>itensSelecionados.has(i.id));todos.onchange=()=>{itens.forEach(i=>todos.checked?itensSelecionados.add(i.id):itensSelecionados.delete(i.id));desenharItens()}}atualizar();
 }
-function abrirFormularioItem(){el("formItem").reset();el("painelItem").classList.remove("hidden");}
+function abrirFormularioItem(){const f=el("formItem");if(!f)return;f.reset();const msg=el("mensagemItem");if(msg){msg.textContent="";msg.className="message";}el("painelItem").classList.remove("hidden");el("formItem").querySelector("[name=\"codigo\"]")?.focus();}
 async function salvarItem(e){
  e.preventDefault();const form=e.currentTarget,b=el("salvarItem");b.disabled=true;
  try{const d=Object.fromEntries(new FormData(form).entries());d.codigo=d.codigo.trim();d.nome=d.nome.trim();if(itens.some(i=>normalizar(i.codigo)===normalizar(d.codigo)||normalizar(i.nome)===normalizar(d.nome)))throw new Error("Já existe item com esse código ou nome.");
@@ -1133,7 +1134,9 @@ async function importarItens(e){
 
 async function mostrarFornecedores(){
  const lista=fornecedores.filter(x=>dentroPeriodoGlobal(x,"cadastros"));el("areaCadastro").innerHTML=`<div class="panel"><div class="panel-head"><h3>Base de fornecedores</h3><button class="primary" id="novoFornecedor">+ Cadastrar fornecedor</button></div><div class="table-wrap"><table><thead><tr><th>Razão social / Nome</th><th>Nome fantasia</th><th>CNPJ/CPF</th><th>Contato</th><th>E-mail</th><th>Telefone</th></tr></thead><tbody>${lista.length?lista.map(x=>`<tr><td>${escapar(x.razaoSocial||x.nome||"")}</td><td>${escapar(x.nomeFantasia||"")}</td><td>${escapar(x.cnpj||x.documento||"")}</td><td>${escapar(x.contato||"")}</td><td>${escapar(x.email||"")}</td><td>${escapar(x.telefone||"")}</td></tr>`).join(""):`<tr><td colspan="6" class="empty">Nenhum fornecedor cadastrado.</td></tr>`}</tbody></table></div></div><div class="panel hidden" id="painelFornecedor"><h3>Novo fornecedor</h3><form id="formFornecedor"><div class="form-grid"><div><label>Razão social *</label><input name="razaoSocial" required></div><div><label>Nome fantasia</label><input name="nomeFantasia"></div><div><label>CNPJ / CPF</label><input name="cnpj"></div><div><label>Contato</label><input name="contato"></div><div><label>E-mail</label><input name="email" type="email"></div><div><label>Telefone</label><input name="telefone"></div><div class="full"><label>Endereço</label><input name="endereco"></div><div><label>Cidade</label><input name="cidade"></div><div><label>UF</label><input name="uf" maxlength="2"></div><div class="full"><label>Observação</label><textarea name="observacao"></textarea></div></div><div class="actions"><button type="button" class="secondary" id="cancelarFornecedor">Cancelar</button><button class="primary">Salvar fornecedor</button></div><div id="msgFornecedor" class="message"></div></form></div>`;
- el("novoFornecedor").onclick=()=>el("painelFornecedor").classList.remove("hidden");el("cancelarFornecedor").onclick=()=>el("painelFornecedor").classList.add("hidden");el("formFornecedor").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget).entries());try{const chave=normalizar(d.cnpj);if(chave&&fornecedores.some(x=>normalizar(x.cnpj||x.documento)===chave))throw new Error("Já existe fornecedor com esse CNPJ/CPF.");await addDoc(collection(db,"cadastros"),{...d,nome:d.razaoSocial,tipo:"FORNECEDOR",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});await mostrarCadastros();}catch(err){el("msgFornecedor").textContent=erro(err);}};
+ el("novoFornecedor").onclick=()=>{const p=el("painelFornecedor");const f=el("formFornecedor");const m=el("msgFornecedor");if(f)f.reset();if(m){m.textContent="";m.className="message";}p?.classList.remove("hidden");el("formFornecedor")?.querySelector("[name=\"razaoSocial\"]")?.focus();};
+ el("cancelarFornecedor").onclick=()=>el("painelFornecedor").classList.add("hidden");
+ el("formFornecedor").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const b=form.querySelector("button[type=submit],button.primary");const msg=el("msgFornecedor");const d=Object.fromEntries(new FormData(form).entries());if(b)b.disabled=true;try{d.razaoSocial=String(d.razaoSocial||"").trim();if(!d.razaoSocial)throw new Error("Informe a razão social ou nome do fornecedor.");const chave=normalizar(d.cnpj);if(chave&&fornecedores.some(x=>normalizar(x.cnpj||x.documento)===chave))throw new Error("Já existe fornecedor com esse CNPJ/CPF.");await addDoc(collection(db,"cadastros"),{...d,nome:d.razaoSocial,tipo:"FORNECEDOR",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});await mostrarCadastros();}catch(err){if(msg){msg.textContent=erro(err);msg.className="message danger";}}finally{if(b)b.disabled=false;}};
 }
 async function mostrarReferencias(){
  const grupos=[{tipo:"SETOR",titulo:"Setores",dados:setores},{tipo:"CENTRO_CUSTO",titulo:"Centros de custo",dados:centrosCusto},{tipo:"LOCAL_ENTREGA",titulo:"Locais de entrega",dados:locaisEntrega}];
