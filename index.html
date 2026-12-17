@@ -1093,17 +1093,18 @@ function mostrarItens(){
   <div class="panel-head"><div><h3>Catálogo mestre de itens e serviços</h3><small class="muted">Estrutura padrão: Código, Item, Descrição e Categoria.</small></div>
    <div class="toolbar"><button class="secondary" id="selecionarItens">Selecionar todos</button><button class="secondary" id="excluirItens" disabled>Excluir selecionados (0)</button><button class="secondary" id="modeloCSV">Baixar modelo CSV</button><button class="primary" id="importarArquivo">Importar Excel / CSV</button><button class="primary" id="novoItem">+ Novo item</button></div>
   </div>
-  <div class="note">Colunas reconhecidas: <b>Código | Item | Descrição | Categoria</b>. Também aceita Fabricante e Unidade como colunas complementares. A importação atualiza registros pelo Código, evitando duplicar itens.</div>
-  <input id="arquivoItens" type="file" accept=".xlsx,.xls,.csv" class="hidden"><div id="mensagemImportacao" class="message"></div>
-  <div class="table-wrap"><table><thead><tr><th><input class="row-select" type="checkbox" id="todosItens"></th><th>Código</th><th>Item</th><th>Descrição</th><th>Categoria</th></tr></thead><tbody id="listaItensTabela"></tbody></table></div>
- </div>
+
  <div class="panel hidden" id="painelItem"><h3>Novo item</h3><form id="formItem"><div class="form-grid">
   <div><label>Código</label><input name="codigo" required></div><div><label>Item</label><input name="nome" required></div>
   <div class="full"><label>Descrição</label><textarea name="descricao"></textarea></div>
   <div><label>Categoria</label><select name="categoria"><option value="">Selecione</option>${categorias.map(x=>`<option>${escapar(x)}</option>`).join("")}</select></div>
   <div><label>Fabricante (opcional)</label><input name="fabricante"></div>
   <div><label>Unidade padrão</label><select name="unidade"><option value="">Selecione</option>${unidades.map(x=>`<option>${escapar(x)}</option>`).join("")}</select></div>
- </div><div class="actions"><button type="button" class="secondary" id="cancelarItem">Cancelar</button><button class="primary" id="salvarItem">Salvar item</button></div><div id="mensagemItem" class="message"></div></form></div>`;
+ </div><div class="actions"><button type="button" class="secondary" id="cancelarItem">Cancelar</button><button class="primary" id="salvarItem">Salvar item</button></div><div id="mensagemItem" class="message"></div></form></div>
+  <div class="note">Colunas reconhecidas: <b>Código | Item | Descrição | Categoria</b>. Também aceita Fabricante e Unidade como colunas complementares. A importação atualiza registros pelo Código, evitando duplicar itens.</div>
+  <input id="arquivoItens" type="file" accept=".xlsx,.xls,.csv" class="hidden"><div id="mensagemImportacao" class="message"></div>
+  <div class="table-wrap"><table><thead><tr><th><input class="row-select" type="checkbox" id="todosItens"></th><th>Código</th><th>Item</th><th>Descrição</th><th>Categoria</th></tr></thead><tbody id="listaItensTabela"></tbody></table></div>
+ </div>`;
  itensSelecionados.clear();desenharItens();el('selecionarItens').onclick=()=>{const all=itens.every(i=>itensSelecionados.has(i.id));itens.forEach(i=>all?itensSelecionados.delete(i.id):itensSelecionados.add(i.id));desenharItens()};el('excluirItens').onclick=async()=>{if(!admin())return alert('Somente ADMIN_MASTER pode excluir.');const ids=[...itensSelecionados];if(!ids.length||!confirm(`Excluir permanentemente ${ids.length} item(ns) do catálogo? Requisições antigas não serão apagadas, mas não poderão mais selecionar estes itens.`))return;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,'cadastros',id)));await lote.commit()}itensSelecionados.clear();await carregarCadastros();desenharItens();alert('Itens selecionados excluídos.')}catch(e){alert(erro(e))}};el("modeloCSV").onclick=baixarModelo;el("importarArquivo").onclick=()=>el("arquivoItens").click();el("arquivoItens").onchange=importarItens;el("novoItem").onclick=abrirFormularioItem;el("cancelarItem").onclick=()=>el("painelItem").classList.add("hidden");el("formItem").onsubmit=salvarItem;
 }
 let itensSelecionados=new Set();
@@ -1112,7 +1113,7 @@ function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;tbo
  tbody.querySelectorAll('[data-item]').forEach(c=>c.onchange=()=>{c.checked?itensSelecionados.add(c.dataset.item):itensSelecionados.delete(c.dataset.item);atualizar()});
  const todos=el('todosItens');if(todos){todos.checked=itens.length>0&&itens.every(i=>itensSelecionados.has(i.id));todos.onchange=()=>{itens.forEach(i=>todos.checked?itensSelecionados.add(i.id):itensSelecionados.delete(i.id));desenharItens()}}atualizar();
 }
-function abrirFormularioItem(){el("formItem").reset();el("painelItem").classList.remove("hidden");}
+function abrirFormularioItem(){const p=el("painelItem");el("formItem").reset();el("mensagemItem").textContent="";el("mensagemItem").className="message";p.classList.remove("hidden");p.scrollIntoView({behavior:"smooth",block:"start"});el("formItem").elements.codigo.focus();}
 async function salvarItem(e){
  e.preventDefault();const form=e.currentTarget,b=el("salvarItem");b.disabled=true;
  try{const d=Object.fromEntries(new FormData(form).entries());d.codigo=d.codigo.trim();d.nome=d.nome.trim();if(itens.some(i=>normalizar(i.codigo)===normalizar(d.codigo)||normalizar(i.nome)===normalizar(d.nome)))throw new Error("Já existe item com esse código ou nome.");
@@ -1155,14 +1156,15 @@ async function mostrarFornecedores(){
   </div>
   <input id="arquivoFornecedores" type="file" accept=".xlsx,.xls,.csv" class="hidden">
   <div id="mensagemFornecedores" class="message"></div>
+
+ <div class="panel hidden" id="painelFornecedor"><h3>Novo fornecedor</h3><form id="formFornecedor"><div class="form-grid">
+  <div><label>Razão social *</label><input name="razaoSocial" required></div><div><label>Nome fantasia</label><input name="nomeFantasia"></div><div><label>CNPJ / CPF</label><input name="cnpj"></div><div><label>Contato</label><input name="contato"></div><div><label>E-mail</label><input name="email" type="email"></div><div><label>Telefone</label><input name="telefone"></div><div class="full"><label>Endereço</label><input name="endereco"></div><div><label>Cidade</label><input name="cidade"></div><div><label>UF</label><input name="uf" maxlength="2"></div><div class="full"><label>Observação</label><textarea name="observacao"></textarea></div>
+ </div><div class="actions"><button type="button" class="secondary" id="cancelarFornecedor">Cancelar</button><button class="primary" id="salvarFornecedor">Salvar fornecedor</button></div><div id="msgFornecedor" class="message"></div></form></div>
   <div class="table-wrap"><table><thead><tr><th>Razão social / Nome</th><th>Nome fantasia</th><th>CNPJ/CPF</th><th>Contato</th><th>E-mail</th><th>Telefone</th></tr></thead>
    <tbody>${lista.length?lista.map(x=>`<tr><td>${escapar(x.razaoSocial||x.nome||"")}</td><td>${escapar(x.nomeFantasia||"")}</td><td>${escapar(x.cnpj||x.documento||"")}</td><td>${escapar(x.contato||"")}</td><td>${escapar(x.email||"")}</td><td>${escapar(x.telefone||"")}</td></tr>`).join(""):`<tr><td colspan="6" class="empty">Nenhum fornecedor cadastrado.</td></tr>`}</tbody>
   </table></div>
- </div>
- <div class="panel hidden" id="painelFornecedor"><h3>Novo fornecedor</h3><form id="formFornecedor"><div class="form-grid">
-  <div><label>Razão social *</label><input name="razaoSocial" required></div><div><label>Nome fantasia</label><input name="nomeFantasia"></div><div><label>CNPJ / CPF</label><input name="cnpj"></div><div><label>Contato</label><input name="contato"></div><div><label>E-mail</label><input name="email" type="email"></div><div><label>Telefone</label><input name="telefone"></div><div class="full"><label>Endereço</label><input name="endereco"></div><div><label>Cidade</label><input name="cidade"></div><div><label>UF</label><input name="uf" maxlength="2"></div><div class="full"><label>Observação</label><textarea name="observacao"></textarea></div>
- </div><div class="actions"><button type="button" class="secondary" id="cancelarFornecedor">Cancelar</button><button class="primary" id="salvarFornecedor">Salvar fornecedor</button></div><div id="msgFornecedor" class="message"></div></form></div>`;
- el("novoFornecedor").onclick=()=>{el("formFornecedor").reset();el("msgFornecedor").textContent="";el("painelFornecedor").classList.remove("hidden");el("formFornecedor").elements.razaoSocial.focus()};
+ </div>`;
+ el("novoFornecedor").onclick=()=>{el("formFornecedor").reset();el("msgFornecedor").textContent="";el("msgFornecedor").className="message";el("painelFornecedor").classList.remove("hidden");el("painelFornecedor").scrollIntoView({behavior:"smooth",block:"start"});el("formFornecedor").elements.razaoSocial.focus()};
  el("cancelarFornecedor").onclick=()=>el("painelFornecedor").classList.add("hidden");
  el("baixarFornecedores").onclick=baixarFornecedoresCSV;
  el("modeloFornecedores").onclick=baixarModeloFornecedores;
