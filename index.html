@@ -641,7 +641,6 @@ async function mostrarDashboard(){
   <div id="cardsCustosDash" class="grid"><div class="card">Calculando despesas...</div></div>
   <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));align-items:end">
    <div><label for="agruparCustosDash">Agrupar gráfico por</label><select id="agruparCustosDash"><option value="categoria">Categoria (individualizada)</option><option value="centroCusto">Centro de custo</option><option value="localEntrega">Trecho / obra / local de entrega</option><option value="fornecedor">Fornecedor</option><option value="item">Item</option><option value="mes">Mês</option></select><small class="muted">Altere o agrupamento para reorganizar o gráfico.</small></div>
-   <div><label for="categoriasFiltroCustosDash">Categorias para apuração do gráfico e ranking</label><select id="categoriasFiltroCustosDash" multiple size="4" style="min-height:96px"><option value="EPI" selected>EPI</option><option value="Ferramentas" selected>Ferramentas</option><option value="Outros" selected>Outros</option></select><small class="muted">Use Ctrl (Windows) para selecionar várias categorias. Os cards exibem cada categoria separadamente.</small></div>
    <div><label for="rankingCustosDash">Ranking por</label><select id="rankingCustosDash"><option value="categoria">Categoria</option><option value="centroCusto">Centro de custo</option><option value="localEntrega">Trecho / obra / local</option><option value="fornecedor">Fornecedor</option><option value="item">Item</option></select></div>
    <div><label for="limiteRankingCustos">Quantidade no ranking</label><select id="limiteRankingCustos"><option value="5">Top 5</option><option value="10" selected>Top 10</option><option value="20">Top 20</option><option value="0">Todos</option></select></div>
   </div>
@@ -657,7 +656,7 @@ async function mostrarDashboard(){
  el('atualizarDash').onclick=()=>{if(el('periodoDash').value==='custom'&&el('periodoDashInicio').value&&el('periodoDashFim').value&&el('periodoDashInicio').value>el('periodoDashFim').value)return alert('A data inicial não pode ser posterior à data final.');carregarDashboardDados()};el('periodoDash').onchange=()=>{const c=el('periodoDash').value==='custom';el('periodoDashInicio').style.display=c?'block':'none';el('periodoDashFim').style.display=c?'block':'none';if(!c)carregarDashboardDados()};el('visaoDash').onchange=()=>desenharDashboard(window.dadosDashboard||{});
  const hojeISO=dataLocalISOAgora(),inicioPadrao=new Date();inicioPadrao.setDate(inicioPadrao.getDate()-29);el('custoDataInicio').value=inicioPadrao.toISOString().slice(0,10);el('custoDataFim').value=hojeISO;
  el('aplicarFiltroCustos').onclick=()=>{if(el('custoDataInicio').value&&el('custoDataFim').value&&el('custoDataInicio').value>el('custoDataFim').value)return alert('A data inicial dos custos não pode ser posterior à data final.');desenharCustosDashboard(window.dadosDashboard||{})};
- ['agruparCustosDash','rankingCustosDash','limiteRankingCustos','categoriasFiltroCustosDash'].forEach(id=>el(id).onchange=()=>desenharCustosDashboard(window.dadosDashboard||{}));
+ ['agruparCustosDash','rankingCustosDash','limiteRankingCustos'].forEach(id=>el(id).onchange=()=>desenharCustosDashboard(window.dadosDashboard||{}));
  await carregarDashboardDados();
 }
 async function carregarDashboardDados(){
@@ -688,7 +687,20 @@ function desenharDashboard(d){
  el('resumoDash').innerHTML=d.modulos.map(m=>{const p=m.docs.filter(x=>/pendente|em análise|em cotação|em andamento|atrasad|emitido|parcial/i.test(String(x.status||''))).length;return `<tr><td>${escapar(m.nome)}</td><td>${m.total}</td><td>${p}</td></tr>`}).join('')||'<tr><td colspan="3" class="empty">Sem dados disponíveis.</td></tr>';
 }
 function valorNumericoCusto(v){if(typeof v==='number')return v;let t=String(v??'').trim();if(!t)return 0;t=t.replace(/R\$|\s/g,'');if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');const n=Number(t);return Number.isFinite(n)?n:0;}
-function categoriaDespesa(item){const cod=String(item.codigo||item.itemCodigo||item.codigoItem||'').toUpperCase();const nome=String(item.descricao||item.nome||item.item||item.material||'').toUpperCase();if(/^EPI[-_ ]?\d+/i.test(cod)||/\b(EPI|CAPACETE|LUVA|BOTINA|BOTA DE SEGURANÇA|OCULOS DE PROTECAO|UNIFORME|CAMISA|CALCA|RESPIRADOR|PROTETOR AURICULAR)\b/.test(nome))return 'EPI';if(/^FER[-_ ]?\d+/i.test(cod)||/\b(TALHADEIRA|PONTEIRO|FERRAMENTA|ALICATE|MARRETA|MARTELO|CHAVE|TRENA|FURADEIRA|PARAFUSADEIRA|BROCA|SERRA|ESMERILHADEIRA)\b/.test(nome))return 'Ferramentas';return String(item.categoria||item.grupo||'Outros').trim()||'Outros';}
+function categoriaDespesa(item){
+ const base=item||{};
+ const catalogo=Array.isArray(itens)?itens:[];
+ const refId=String(base.itemId||base.produtoId||base.idItem||'');
+ const refCodigo=String(base.codigo||base.itemCodigo||base.codigoItem||'').trim().toUpperCase();
+ const cadastrado=catalogo.find(c=>(refId&&String(c.id)===refId)||(refCodigo&&String(c.codigo||'').trim().toUpperCase()===refCodigo));
+ const combinado={...(cadastrado||{}),...base};
+ const cod=String(combinado.codigo||combinado.itemCodigo||combinado.codigoItem||'').toUpperCase();
+ const nome=String(combinado.descricao||combinado.nome||combinado.item||combinado.material||'').toUpperCase();
+ const cat=String(combinado.categoria||combinado.grupo||'').trim();
+ if(/^EPI[-_ ]?\d+/i.test(cod)||/\b(EPI|CAPACETE|LUVA|BOTINA|BOTA DE SEGURANÇA|OCULOS DE PROTECAO|ÓCULOS DE PROTEÇÃO|UNIFORME|CAMISA|CALCA|CALÇA|RESPIRADOR|PROTETOR AURICULAR)\b/.test(nome)||/^EPI$/i.test(cat))return 'EPI';
+ if(/^FER[-_ ]?\d+/i.test(cod)||/\b(TALHADEIRA|PONTEIRO|FERRAMENTA|ALICATE|MARRETA|MARTELO|CHAVE|TRENA|FURADEIRA|PARAFUSADEIRA|BROCA|SERRA|ESMERILHADEIRA)\b/.test(nome)||/FERRAMENT/i.test(cat))return 'Ferramentas';
+ return cat||'Outros';
+}
 function dataCustoRegistro(r){return dataParaMs(r.dataPagamento||r.dataBaixa||r.dataVencimento||r.vencimento||r.dataDocumento||r.dataEmissao||r.dataPedido||r.criadoEm||r.dataSolicitacao);}
 function montarBaseCustos(d){
  const porId=new Map(),porNumero=new Map();for(const m of d.modulos||[])if(m.id==='pedidos')for(const p of m.docs){porId.set(p.id,p);if(p.numeroPedido)porNumero.set(String(p.numeroPedido),p);}
@@ -706,15 +718,13 @@ function desenharCustosDashboard(d){
  const box=el('cardsCustosDash');if(!box)return;const base=montarBaseCustos(d);const ini=dataParaMs(el('custoDataInicio')?.value),fim=dataParaMs(el('custoDataFim')?.value);const linhas=base.linhas.filter(x=>(!ini||(!!x.data&&x.data>=ini))&&(!fim||(!!x.data&&x.data<=fim+86399999))); 
  const total=linhas.reduce((a,x)=>a+x.valor,0),porCat={};linhas.forEach(x=>porCat[x.categoria]=(porCat[x.categoria]||0)+x.valor);const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
  const categoriasDisponiveis=[...new Set([...Object.keys(porCat),'EPI','Ferramentas','Outros'])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- const seletorCategorias=el('categoriasFiltroCustosDash');let selecionadas=window.categoriasCustosSelecionadas;
- if(seletorCategorias){const anteriores=selecionadas&&selecionadas.length?selecionadas:null;seletorCategorias.innerHTML=categoriasDisponiveis.map(c=>`<option value="${escapar(c)}">${escapar(c)}</option>`).join('');Array.from(seletorCategorias.options).forEach(o=>o.selected=!anteriores||anteriores.includes(o.value));selecionadas=Array.from(seletorCategorias.selectedOptions).map(o=>o.value);window.categoriasCustosSelecionadas=selecionadas;}
  const categoriasCards=categoriasDisponiveis.map(c=>[c,porCat[c]||0]);
  box.innerHTML=[['Despesas totais',total],...categoriasCards.map(([n,v])=>['Gastos: '+n,v])].map(([n,v])=>`<div class="card"><span class="muted">${escapar(n)}</span><div class="number" style="font-size:21px">${brl(v)}</div><small class="muted">${total?((v/total)*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'% do total':'Sem valores no período'}</small></div>`).join('');
- const linhasSelecionadas=linhas.filter(x=>!selecionadas||!selecionadas.length||selecionadas.includes(x.categoria));
+ const linhasSelecionadas=linhas;
  const chave=el('agruparCustosDash')?.value||'categoria',rank=el('rankingCustosDash')?.value||'categoria',limite=Number(el('limiteRankingCustos')?.value||10);const rotulos={categoria:'Categoria',centroCusto:'Centro de custo',localEntrega:'Trecho / obra / local',fornecedor:'Fornecedor',item:'Item',mes:'Mês'};const nomeMes=ms=>ms?new Date(ms).toLocaleDateString('pt-BR',{month:'short',year:'numeric'}):'Data não informada';const agrupar=(k)=>{const o={};linhasSelecionadas.forEach(x=>{let nome=k==='mes'?nomeMes(x.data):String(x[k]||'Não informado');o[nome]=(o[nome]||0)+x.valor});return Object.entries(o).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor)};
  const dadosGraf=agrupar(chave).slice(0,12),max=Math.max(1,...dadosGraf.map(x=>x.valor));el('tituloGraficoCustos').textContent='Despesas por '+rotulos[chave].toLowerCase();el('graficoCustosDash').innerHTML=dadosGraf.length?`<div class="chart-bars">${dadosGraf.map(x=>`<div class="chart-bar"><b>${brl(x.valor)}</b><div class="bar" style="height:${Math.max(3,x.valor/max*145)}px"></div><small>${escapar(x.nome)}</small></div>`).join('')}</div>`:'<p class="empty">Não há despesas com valor e data compatíveis no período selecionado.</p>';
  const ranking=agrupar(rank),lista=limite?ranking.slice(0,limite):ranking;el('tituloRankingCustos').textContent='Ranking por '+rotulos[rank].toLowerCase();el('rankingCustosDash').innerHTML=lista.length?lista.map((x,i)=>`<tr><td>${i+1}</td><td>${escapar(x.nome)}</td><td><b>${brl(x.valor)}</b></td><td>${total?(x.valor/total*100).toLocaleString('pt-BR',{maximumFractionDigits:1}):'0'}%</td></tr>`).join(''):'<tr><td colspan="4" class="empty">Nenhuma despesa encontrada.</td></tr>';
- el('fonteCustosDash').textContent=`Fonte utilizada: ${base.fonte}. Registros considerados: ${(d.modulos.find(m=>m.id===base.fonte.split(' ')[0])?.docs||[]).length||0}. Despesas detalhadas no período: ${linhas.length}; consideradas no gráfico/ranking após filtro de categorias: ${linhasSelecionadas.length}. Os cards apresentam apuração individual de todas as categorias. Os totais são rateados proporcionalmente pelos itens do pedido quando há valores por item; quando não há detalhamento, o lançamento fica na categoria informada ou em “Outros”.`;
+ el('fonteCustosDash').textContent=`Fonte utilizada: ${base.fonte}. Registros considerados: ${(d.modulos.find(m=>m.id===base.fonte.split(' ')[0])?.docs||[]).length||0}. Despesas detalhadas no período: ${linhas.length}; consideradas no gráfico e ranking: ${linhasSelecionadas.length}. O gráfico e o ranking usam todos os lançamentos do período; os cards separam os valores por categoria. Os totais são rateados proporcionalmente pelos itens do pedido quando há valores por item; quando não há detalhamento, o lançamento fica na categoria informada ou em “Outros”.`;
 }
 
 /* CADASTROS COMPARTILHADOS */
