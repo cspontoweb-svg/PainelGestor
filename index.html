@@ -1310,18 +1310,19 @@ function prefixoCategoriaItem(categoria,nome=""){return prefixoItemCadastro({cat
 function numeroCodigoItem(codigo){const m=String(codigo||"").match(/(\d+)$/);return m?Number(m[1]):Number.MAX_SAFE_INTEGER;}
 function gerarCodigoItem(categoria,nome=""){if(!categoria)return "";const prefixo=prefixoCategoriaItem(categoria,nome);let maior=0;itens.forEach(x=>{const p=prefixoItemCadastro(x);const m=String(x.codigo||"").trim().toUpperCase().match(new RegExp(`^${prefixo}[-_ ]?(\\d+)$`));if(p===prefixo&&m)maior=Math.max(maior,Number(m[1]));});let proximo=maior+1,codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;while(itens.some(x=>normalizar(x.codigo)===normalizar(codigo))){proximo++;codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;}return codigo;}
 async function reorganizarCodigosCatalogo(){
- if(!admin())return alert("Somente ADMIN_MASTER pode executar a reclassificação e atualização dos históricos.");
+ if(!admin())return alert("Somente ADMIN_MASTER pode executar a reclassificação do catálogo e das referências operacionais.");
  const botao=el('reorganizarCodigos');if(botao)botao.disabled=true;
  try{
-  // Lê a base inteira; não depende dos filtros/paginação exibidos na interface.
-  const colecoesHistoricas=['requisicoes','cotacoes','pedidos','recebimentos','fiscal','financeiro','historico_fluxo','estoque_movimentacoes','inventarios','inventario_itens','transferencias','manutencoes','avarias'];
-  const nomesColecoes=['cadastros','estoque_saldos',...colecoesHistoricas];
+  // A rotina NÃO lê nem altera historico_fluxo. O histórico é imutável; a correção
+  // será registrada como um novo evento de auditoria após as atualizações.
+  // Também não acessa coleções sem regras explícitas no Firestore.
+  const colecoesOperacionais=['requisicoes','cotacoes','pedidos','recebimentos','fiscal','financeiro','estoque_movimentacoes','inventarios','inventario_itens'];
+  const nomesColecoes=['cadastros','estoque_saldos',...colecoesOperacionais];
   const snaps=await Promise.all(nomesColecoes.map(nome=>getDocs(collection(db,nome))));
   const dados=Object.fromEntries(nomesColecoes.map((nome,i)=>[nome,snaps[i].docs.map(d=>({id:d.id,...d.data()}))]));
   const cadastros=dados.cadastros||[];
   const ehItem=c=>{const t=normalizar(c.tipo||c.tipoRegistro||'');const nome=String(c.nome||c.itemNome||c.descricao||c.nomeItem||c.item||'').trim();return !!nome&&(t.includes('item')||t.includes('produto')||t.includes('material')||/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(String(c.codigo||''))||c.origemCadastro==='IMPORTACAO_EM_MASSA');};
   const itens=cadastros.filter(ehItem);
-  // Saldos sem cadastro também entram no plano, mas não criam um documento de catálogo.
   const idsCatalogo=new Set(itens.map(x=>x.id));
   for(const s of (dados.estoque_saldos||[])){
    const nome=String(s.itemNome||s.nome||s.descricao||'').trim();if(!nome)continue;
@@ -1344,7 +1345,7 @@ async function reorganizarCodigosCatalogo(){
   const atualizacoes=[],chavesAtualizacao=new Set();
   const adicionar=(colecao,id,dadosNovos)=>{
    const chave=colecao+'/'+id;const anterior=atualizacoes.find(x=>x.chave===chave);
-   if(anterior)Object.assign(anterior.dados,dadosNovos);else atualizacoes.push({chave,colecao,id,dados:dadosNovos});
+   if(anterior)Object.assign(anterior.dados,dadosNovos);else{chavesAtualizacao.add(chave);atualizacoes.push({chave,colecao,id,dados:dadosNovos});}
   };
   for(const x of plano){
    if(x.somenteSaldo)continue;
@@ -1359,30 +1360,25 @@ async function reorganizarCodigosCatalogo(){
   const localizar=(obj)=>{
    for(const k of aliasesId){const id=String(obj[k]??'').trim();if(id&&mapaId.has(id))return mapaId.get(id);}
    for(const k of aliasesCodigo){const cod=String(obj[k]??'').trim();if(cod&&mapaCodigo.has(normalizar(cod)))return mapaCodigo.get(normalizar(cod));}
-   // Muitos documentos antigos gravaram apenas {codigo, descricao}; só considera codigo
-   // genérico quando ele coincide com um código antigo do catálogo e há contexto de item.
    const cod=String(obj.codigo??obj.cod??'').trim();
    const nome=String(aliasesNome.map(k=>obj[k]).find(Boolean)||obj.descricao||obj.descricaoItem||obj.nomeItem||obj.itemNome||'').trim();
    const contextoItem=!!nome||aliasesId.some(k=>obj[k])||aliasesCodigo.some(k=>obj[k])||['item','itens','produto','produtos','material','materiais','unidade','quantidade','quantidadeSolicitada','quantidadeRecebida'].some(k=>k in obj);
    if(cod&&contextoItem&&mapaCodigo.has(normalizar(cod)))return mapaCodigo.get(normalizar(cod));
    if(nome&&mapaNome.has(normalizar(nome)))return mapaNome.get(normalizar(nome));
-   // Alguns históricos usam o campo item como código ou como descrição.
    const itemCampo=String(obj.item??'').trim();
    if(itemCampo&&mapaCodigo.has(normalizar(itemCampo)))return mapaCodigo.get(normalizar(itemCampo));
    if(itemCampo&&mapaNome.has(normalizar(itemCampo)))return mapaNome.get(normalizar(itemCampo));
    return null;
   };
-  let historicosAlterados=0,docsHistoricosLidos=0,linhasHistoricasAlteradas=0;
+  let documentosOperacionaisAlterados=0,linhasOperacionaisAlteradas=0;
   function atualizarEstrutura(valor,estado,prof=0){
    if(!valor||typeof valor!=='object'||prof>18)return valor;
    if(Array.isArray(valor))return valor.map(v=>atualizarEstrutura(v,estado,prof+1));
-   const obj={...valor};
-   const item=localizar(obj);
+   const obj={...valor};const item=localizar(obj);
    if(item){
     let mudou=false;
     for(const k of aliasesCodigo){if(k in obj&&String(obj[k]??'')!==item.codigo){obj[k]=item.codigo;mudou=true;}}
-    // Atualiza codigo/cod somente quando o valor antigo é comprovadamente o código deste item.
-    for(const k of ['codigo','cod']){const valor=String(obj[k]??'').trim();const pareceCodigoItem=/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(valor);if(k in obj&&((mapaCodigo.has(normalizar(valor))&&mapaCodigo.get(normalizar(valor)).codigo===item.codigo)||pareceCodigoItem)&&valor!==item.codigo){obj[k]=item.codigo;mudou=true;}}
+    for(const k of ['codigo','cod']){const valorCodigo=String(obj[k]??'').trim();const pareceCodigoItem=/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(valorCodigo);if(k in obj&&((mapaCodigo.has(normalizar(valorCodigo))&&mapaCodigo.get(normalizar(valorCodigo)).codigo===item.codigo)||pareceCodigoItem)&&valorCodigo!==item.codigo){obj[k]=item.codigo;mudou=true;}}
     for(const k of ['categoria','categoriaItem','grupo','prefixo','tipoItem']){
      if(k in obj){const novo=k==='categoria'||k==='categoriaItem'?(item.grupo==='EPI'?'EPI':item.grupo==='FER'?'Ferramentas':obj[k]):item.grupo;if(String(obj[k]??'')!==String(novo)){obj[k]=novo;mudou=true;}}
     }
@@ -1391,27 +1387,27 @@ async function reorganizarCodigosCatalogo(){
    for(const [k,v] of Object.entries(obj)){if(v&&typeof v==='object')obj[k]=atualizarEstrutura(v,estado,prof+1);}
    return obj;
   }
-  // Atualiza saldos preservando quantidade, local e ID.
   for(const s of (dados.estoque_saldos||[])){
    const x=mapaId.get(String(s.itemId||''))||mapaCodigo.get(normalizar(s.itemCodigo||''))||mapaNome.get(normalizar(s.itemNome||s.nome||''));
    if(x){const cat=x.grupo==='EPI'?'EPI':x.grupo==='FER'?'Ferramentas':s.categoria;if(s.itemCodigo!==x.codigo||s.grupo!==x.grupo||s.prefixo!==x.grupo||s.categoria!==cat)adicionar('estoque_saldos',s.id,{itemCodigo:x.codigo,categoria:cat,grupo:x.grupo,prefixo:x.grupo});}
   }
   const contagemColecao={};
-  for(const nome of colecoesHistoricas){
+  for(const nome of colecoesOperacionais){
    for(const d of (dados[nome]||[])){
-    docsHistoricosLidos++;const estado={linhas:0};const novo=atualizarEstrutura(d,estado,0);
-    if(estado.linhas){delete novo.id;novo.identificacaoItensAtualizadaEm=serverTimestamp();novo.identificacaoItensAtualizadaPor=usuario.uid;novo.origemReclassificacaoItens='MIGRACAO_HISTORICO_CATALOGO';adicionar(nome,d.id,novo);historicosAlterados++;linhasHistoricasAlteradas+=estado.linhas;contagemColecao[nome]=(contagemColecao[nome]||0)+1;}
+    const estado={linhas:0};const novo=atualizarEstrutura(d,estado,0);
+    if(estado.linhas){delete novo.id;novo.identificacaoItensAtualizadaEm=serverTimestamp();novo.identificacaoItensAtualizadaPor=usuario.uid;novo.origemReclassificacaoItens='CORRECAO_REFERENCIAS_OPERACIONAIS';adicionar(nome,d.id,novo);documentosOperacionaisAlterados++;linhasOperacionaisAlteradas+=estado.linhas;contagemColecao[nome]=(contagemColecao[nome]||0)+1;}
    }
   }
   const contagemGrupo=Object.fromEntries(Object.entries(grupos).map(([k,v])=>[k,v.length]));
-  const resumo=`RECLASSIFICAÇÃO GERAL — CATÁLOGO + ESTOQUE + HISTÓRICOS\n\nItens identificados por grupo:\n${Object.entries(contagemGrupo).sort().map(([k,v])=>`${k}: ${v}`).join('\n')}\n\nDocumentos históricos analisados: ${docsHistoricosLidos}\nDocumentos históricos com linhas corrigidas: ${historicosAlterados}\nLinhas de itens corrigidas: ${linhasHistoricasAlteradas}\nDocumentos a gravar (inclui catálogo e saldos): ${atualizacoes.length}\n\nA rotina corrige códigos e categorias de linhas de itens vinculadas por ID, código antigo ou descrição. Preserva IDs e números dos documentos, quantidades, valores, aprovações e assinaturas.\n\nFaça backup do Firestore antes de confirmar. Deseja gravar as alterações?`;
-  if(!atualizacoes.length){alert(`Verificação concluída. Itens no catálogo/saldos: ${itens.length}. Documentos históricos analisados: ${docsHistoricosLidos}. Nenhuma alteração identificada. Se algum código antigo continuar visível, informe o módulo e um exemplo de registro para incluir o formato específico desse documento.`);return;}
+  const resumo=`CORREÇÃO CONTROLADA — CATÁLOGO E REFERÊNCIAS OPERACIONAIS\n\nItens identificados por grupo:\n${Object.entries(contagemGrupo).sort().map(([k,v])=>`${k}: ${v}`).join('\n')}\n\nDocumentos operacionais que serão atualizados: ${documentosOperacionaisAlterados}\nLinhas de itens corrigidas: ${linhasOperacionaisAlteradas}\nSaldos/cadastros e referências operacionais serão atualizados preservando os IDs dos documentos.\n\nA coleção historico_fluxo NÃO será alterada nem excluída. Após a correção será criado um NOVO evento de auditoria.\n\nColeções transferencias, manutencoes e avarias foram deixadas de fora porque ainda não possuem regras específicas de acesso no Firestore.\n\nFaça backup do Firestore antes de confirmar. Deseja continuar?`;
+  if(!atualizacoes.length){alert(`Verificação concluída. Itens identificados: ${itens.length}. Nenhuma alteração de cadastro, saldo ou referência operacional foi encontrada.`);return;}
   if(!confirm(resumo))return;
-  // Firestore aceita no máximo 500 operações por batch; usamos 400 para margem.
   for(let i=0;i<atualizacoes.length;i+=400){const lote=writeBatch(db);for(const x of atualizacoes.slice(i,i+400))lote.update(doc(db,x.colecao,x.id),x.dados);await lote.commit();}
+  // Auditoria complementar: cria um novo evento; não modifica eventos anteriores.
+  await addDoc(collection(db,'historico_fluxo'),{codigoEvento:codigoUnico('COR'),processoId:'MIGRACAO-CATALOGO',documentoId:'CATALOGO-GERAL',modulo:'gestao',acao:'Correção controlada de classificação do catálogo e referências operacionais',justificativa:'Códigos, grupos e categorias corrigidos preservando os IDs dos cadastros e documentos. Histórico anterior mantido imutável.',usuarioUid:usuario.uid,usuarioEmail:usuario.email,usuarioNome:perfil?.nome||usuario.email,criadoEm:serverTimestamp(),itensIdentificados:itens.length,documentosOperacionaisAlterados,linhasOperacionaisAlteradas,totalDocumentosAtualizados:atualizacoes.length,colecoesAtualizadas:contagemColecao,colecoesIgnoradas:['historico_fluxo','transferencias','manutencoes','avarias']});
   await carregarCadastros();await mostrarEstoque();
-  alert(`RECLASSIFICAÇÃO CONCLUÍDA NO FIRESTORE\n\nItens identificados: ${itens.length}\nGrupos encontrados: ${Object.keys(grupos).length}\nDocumentos históricos analisados: ${docsHistoricosLidos}\nDocumentos históricos atualizados: ${historicosAlterados}\nLinhas de itens corrigidas: ${linhasHistoricasAlteradas}\nTotal de documentos gravados: ${atualizacoes.length}\n\nAtualize a página com Ctrl + F5 para conferir.`);
- }catch(e){alert('Falha na reclassificação do catálogo e históricos: '+erro(e)+'\n\nSe for erro de permissão, o Firestore bloqueou a atualização. Nenhuma nova importação deve ser feita até resolver isso.');}
+  alert(`CORREÇÃO CONTROLADA CONCLUÍDA\n\nItens identificados: ${itens.length}\nGrupos encontrados: ${Object.keys(grupos).length}\nDocumentos operacionais atualizados: ${documentosOperacionaisAlterados}\nLinhas de itens corrigidas: ${linhasOperacionaisAlteradas}\nTotal de documentos gravados: ${atualizacoes.length}\n\nHistórico anterior preservado. Um novo evento de auditoria foi registrado.\n\nColeções não processadas por ausência de regras específicas: transferencias, manutencoes e avarias.`);
+ }catch(e){alert('Falha na correção controlada: '+erro(e)+'\n\nA rotina não altera nem exclui historico_fluxo. Se houver falha de permissão, confira as regras das coleções operacionais e interrompa novas importações até corrigir.');}
  finally{if(botao)botao.disabled=false;}
 }
 let itemEmEdicaoId=null;
