@@ -1381,20 +1381,50 @@ async function salvarItem(e){
 }
 function baixarModelo(){const linhas=[["Código","Item","Descrição","Categoria"],["EPI-001","CAPACETE DE SEGURANÇA CLASSE B","CAPACETE DE SEGURANÇA","EPI"],["FER-001","JOGO DE CHAVES COMBINADAS","JOGO DE FERRAMENTAS","Ferramentas"]];const csv=linhas.map(l=>l.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="modelo_catalogo_itens.csv";a.click();URL.revokeObjectURL(url);}
 function mapearLinha(row){
- const d={};Object.entries(row).forEach(([k,v])=>d[normalizar(k)]=String(v??"").trim());
+ const entradas=Object.entries(row).map(([k,v])=>({chave:normalizar(k),valor:String(v??"").trim()}));
+ const d={};entradas.forEach(x=>{if(x.valor)d[x.chave]=x.valor;});
  const b=(...ks)=>{for(const k of ks){if(d[k])return d[k]}return ""};
- return {codigo:b("codigo","cod","sku","referencia","codigointerno"),nome:b("item","nome","produto","servico","descricaoitem","nomedoitem","descricaodoproduto"),descricao:b("descricao","detalhamento","especificacao","observacao"),categoria:b("categoria","grupo","familia","tipoitem"),fabricante:b("fabricante","marca"),unidade:b("unidade","und","um","unidadedemedida")};
+ // Corrige planilhas exportadas com cabeçalho deslocado ou uma coluna vazia:
+ // procura o código real em qualquer coluna, em vez de confiar somente no título.
+ const rxCodigo=/^(?:MAT|MDO|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\\d+$/i;
+ const idxCodigo=entradas.findIndex(x=>rxCodigo.test(x.valor));
+ let codigo=b("codigo","cod","sku","referencia","codigointerno");
+ let nome=b("item","nome","produto","servico","descricaoitem","nomedoitem","descricaodoproduto");
+ let descricao=b("descricao","detalhamento","especificacao","observacao");
+ let categoria=b("categoria","grupo","familia","tipoitem");
+ if(idxCodigo>=0){
+  codigo=entradas[idxCodigo].valor;
+  const posteriores=entradas.slice(idxCodigo+1).filter(x=>x.valor);
+  // Quando o código aparece na coluna "Item", o nome verdadeiro é a célula seguinte.
+  if(posteriores.length){
+   nome=posteriores[0].valor;
+   if(posteriores.length>1)descricao=posteriores[1].valor;
+   if(posteriores.length>2)categoria=posteriores[posteriores.length-1].valor;
+  }
+ }
+ return {codigo,nome,descricao,categoria,fabricante:b("fabricante","marca"),unidade:b("unidade","und","um","unidadedemedida")};
 }
 async function importarItens(e){
  const arquivo=e.target.files?.[0];if(!arquivo)return;const b=el("importarArquivo"),msg=el("mensagemImportacao");b.disabled=true;msg.textContent="Lendo arquivo...";
  try{
   if(!window.XLSX)throw new Error("Leitor Excel indisponível. Atualize a página.");const wb=XLSX.read(await arquivo.arrayBuffer(),{type:"array"});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});if(!rows.length)throw new Error("A planilha está vazia.");
-  const novos=rows.map(mapearLinha).filter(x=>x.codigo&&x.nome).map(x=>{const grupo=prefixoCategoriaItem(x.categoria,x.nome);if(grupo==="EPI")x.categoria="EPI";else if(grupo==="FER")x.categoria="Ferramentas";return x;});if(!novos.length)throw new Error("Cada linha precisa ter Código e Item. Confira os cabeçalhos.");
+  const novos=rows.map(mapearLinha).filter(x=>x.codigo&&x.nome).map(x=>{const grupo=prefixoCategoriaItem(x.categoria,x.nome);x.grupoClassificado=grupo;if(grupo==="EPI")x.categoria="EPI";else if(grupo==="FER")x.categoria="Ferramentas";return x;});if(!novos.length)throw new Error("Não localizei linhas com código e descrição. Confira se a planilha tem uma coluna com códigos MAT/MDO/EPI/FER e uma coluna com o nome do item.");
   await carregarCadastros();let adicionados=0,atualizados=0,ignorados=0;
+  const maximos={};
+  for(const x of itens){const g=prefixoItemCadastro(x);const m=String(x.codigo||"").match(new RegExp("^"+g+"[-_ ]?(\\\\d+)$","i"));if(m)maximos[g]=Math.max(maximos[g]||0,Number(m[1]));}
+  const codigoNovo=(grupo)=>{const n=(maximos[grupo]||0)+1;maximos[grupo]=n;return grupo+"-"+String(n).padStart(3,"0");};
   for(let i=0;i<novos.length;i+=350){const lote=writeBatch(db);for(const item of novos.slice(i,i+350)){
-   const existente=itens.find(x=>normalizar(x.codigo)===normalizar(item.codigo));
+   const porCodigo=itens.find(x=>normalizar(x.codigo)===normalizar(item.codigo));
+   const nomesIguais=itens.filter(x=>normalizar(x.nome)===normalizar(item.nome));
+   const existente=porCodigo||(nomesIguais.length===1?nomesIguais[0]:null);
+   const grupo=item.grupoClassificado;
+   if(["EPI","FER"].includes(grupo)){
+    if(existente&&new RegExp("^"+grupo+"[-_ ]?\\\\d+$","i").test(String(existente.codigo||"")))item.codigo=existente.codigo;
+    else item.codigo=codigoNovo(grupo);
+   }
+   delete item.grupoClassificado;
    if(existente){lote.update(doc(db,"cadastros",existente.id),{...item,tipo:"ITEM",ativo:true,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});atualizados++;}
-   else if(itens.some(x=>normalizar(x.nome)===normalizar(item.nome))){ignorados++;}
+   else if(nomesIguais.length>1){ignorados++;}
    else{const ref=doc(collection(db,"cadastros"));lote.set(ref,{...item,tipo:"ITEM",ativo:true,origemImportacao:arquivo.name,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});adicionados++;}
   }await lote.commit();}
   await carregarCadastros();desenharItens();msg.className="message success";msg.textContent=`Importação finalizada: ${adicionados} incluídos, ${atualizados} atualizados e ${ignorados} ignorados por duplicidade de nome.`;
