@@ -162,7 +162,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
  getFirestore,doc,getDoc,collection,addDoc,getDocs,
- query,where,orderBy,limit,serverTimestamp,writeBatch,updateDoc,runTransaction,setDoc
+ query,where,orderBy,limit,startAfter,Timestamp,getCountFromServer,serverTimestamp,writeBatch,updateDoc,runTransaction,setDoc
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 const diagnosticoLogin=document.getElementById("loginDiagnostic");
@@ -289,6 +289,7 @@ let registrosSelecionados=new Set();
 let registroEditando=null;
 let itens=[];
 let itensPeriodo=[];
+let cadastrosCarregados=false;
 let unidades=[];
 let criticidades=[];
 
@@ -344,7 +345,7 @@ el("menuButton").onclick=()=>el("sidebar").classList.toggle("open");
 
 onAuthStateChanged(auth,async user=>{
  if(!user){
-  usuario=null;perfil=null;
+  usuario=null;perfil=null;cadastrosCarregados=false;itens=[];fornecedores=[];centrosCusto=[];locaisEntrega=[];setores=[];estoqueItens=[];estoqueLocais=[];
   el("loginView").classList.remove("hidden");
   el("appView").classList.add("hidden");
   return;
@@ -610,7 +611,7 @@ async function decidirEtapa(moduloId,registroId,decisao){
   const finalRef=doc(db,'processos_finalizados',atual.processoId||atual.id);
   lote.set(finalRef,{processoId:atual.processoId||atual.id,documentoFinalId:registroId,moduloFinal:moduloId,status:'Finalizado',finalizadoEm:agora,finalizadoPor:uid,finalizadoPorEmail:usuario.email,aprovacao});
  }
- await lote.commit();alert(`${statusFinal}. ${decisao==='aprovar'?(etapa.proximo==='finalizado'?'Processo finalizado.':'Próxima etapa criada automaticamente.'):'Processo encerrado nesta etapa.'}\nIdentificação: ${codigo}`);await carregarRegistros({id:moduloId});
+ await lote.commit();alert(`${statusFinal}. ${decisao==='aprovar'?(etapa.proximo==='finalizado'?'Processo finalizado.':'Próxima etapa criada automaticamente.'):'Processo encerrado nesta etapa.'}\nIdentificação: ${codigo}`);await carregarRegistros({id:moduloId},true);
 }
 async function retornarRequisicaoParaCotacao(registroId){
  if(!admin()&&!(perfil?.modulos||[]).includes('cotacoes'))throw new Error('Somente ADMIN_MASTER ou usuário com acesso ao módulo Cotações pode retornar requisições.');
@@ -627,7 +628,7 @@ async function retornarRequisicaoParaCotacao(registroId){
  lote.set(doc(collection(db,'historico_fluxo')),{codigoEvento:codigo,processoId:origem.processoId||registroId,documentoId:registroId,modulo:'requisicoes',acao:'Retornada para cotação',justificativa:'Reabertura da etapa de cotação solicitada pelo gestor. Aprovação original preservada no registro da requisição.',usuarioUid:usuario.uid,usuarioEmail:usuario.email,usuarioNome:perfil?.nome||usuario.email,criadoEm:agora,proximaEtapa:'cotacoes'});
  await lote.commit();
  alert('Requisição retornada para Cotações. A aprovação original continua preservada no módulo Requisições. Acesse Cotações e crie um novo mapa comparativo.');
- await carregarRegistros({id:'requisicoes'});
+ await carregarRegistros({id:'requisicoes'},true);
 }
 
 function botoesFluxo(r,moduloId){if(!admin()&&!(perfil?.modulos||[]).includes("aprovacoes"))return '<span class="muted">Somente consulta — sem permissão para aprovar</span>';if(!etapasFluxo.some(x=>x.id===moduloId))return '<span class="muted">Acompanhamento</span>';const encerrado=/aprovad|recusad|reprovad|cancelad|finalizad|pago|conclu/i.test(String(r.status||''));if(encerrado)return r.aprovacao?`<small>${escapar(r.aprovacao.codigo||'')}</small>`:'<span class="muted">Etapa encerrada</span>';return `<div class="toolbar"><button class="primary" data-aprovar="${escapar(r.id)}">${moduloId==='financeiro'?'Validar e finalizar':'Validar e avançar'}</button><button class="secondary" data-recusar="${escapar(r.id)}">Recusar</button><button class="secondary" data-cancelar="${escapar(r.id)}">Cancelar</button></div>`}
@@ -663,8 +664,8 @@ async function carregarDashboardDados(){
  const periodo=el('periodoDash')?.value||'30';const dias=Number(periodo);let corte=0,fimPeriodo=Date.now();if(periodo==='custom'){const ini=el('periodoDashInicio')?.value,fim=el('periodoDashFim')?.value;if(ini)corte=new Date(ini+'T00:00:00').getTime();if(fim)fimPeriodo=new Date(fim+'T23:59:59.999').getTime()}else if(periodo==='mes'){const d=new Date();corte=new Date(d.getFullYear(),d.getMonth(),1).getTime()}else if(periodo==='mesAnterior'){const d=new Date();corte=new Date(d.getFullYear(),d.getMonth()-1,1).getTime();fimPeriodo=new Date(d.getFullYear(),d.getMonth(),1).getTime()-1}else if(periodo==='ano'){const d=new Date();corte=new Date(d.getFullYear(),0,1).getTime()}else if(dias)corte=new Date(new Date().setHours(0,0,0,0)-Math.max(0,dias-1)*86400000).getTime();
  const acessiveis=modulos.filter(m=>m.id!=='dashboard'&&m.id!=='cadastros'&&temAcesso(m.id));
  const resultado={modulos:[],todosSla:[],saldos:[],movs:[],periodo:dias};
- for(const m of acessiveis){try{const docs=await buscarDocs(m.id);resultado.todosSla.push(...docs.map(x=>({...x,__modulo:m.id})));const filtrados=docs.filter(x=>{const d=dataMs(x.criadoEm||x.dataSolicitacao||x.dataPedido||x.dataRecebimento||x.dataDocumento||x.vencimento);return !corte||(!d)||(d>=corte&&d<=fimPeriodo)});resultado.modulos.push({id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length});}catch(e){resultado.modulos.push({id:m.id,nome:m.nome,docs:[],total:0,erro:true})}}
- if(temAcesso('estoque')){try{resultado.saldos=await buscarDocs('estoque_saldos');resultado.movs=await buscarDocs('estoque_movimentacoes')}catch(e){}}
+ for(const m of acessiveis){try{const docs=corte>0?await buscarDocsEntreDatasCriacao(m.id,corte,fimPeriodo):await buscarDocs(m.id);resultado.todosSla.push(...docs.map(x=>({...x,__modulo:m.id})));const filtrados=docs.filter(x=>{const d=dataMs(x.criadoEm||x.dataSolicitacao||x.dataPedido||x.dataRecebimento||x.dataDocumento||x.vencimento);return !corte||(!d)||(d>=corte&&d<=fimPeriodo)});resultado.modulos.push({id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length});}catch(e){resultado.modulos.push({id:m.id,nome:m.nome,docs:[],total:0,erro:true})}}
+ if(temAcesso('estoque')){try{resultado.saldos=await buscarDocs('estoque_saldos');resultado.movsCount=await contarDocsEntreDatasCriacao('estoque_movimentacoes',corte,fimPeriodo,periodo==='0')}catch(e){resultado.movsCount=null;}}
  try{resultado.slaConfig=await buscarDocs('sla_config')}catch(e){resultado.slaConfig=[]}
  window.dadosDashboard=resultado;desenharDashboard(resultado);desenharCustosDashboard(resultado);renderConfigSla(resultado.slaConfig);
 }
@@ -677,7 +678,7 @@ function desenharDashboard(d){
  const abertos=(d.todosSla||todos);const encerrado=x=>/aprovad|recusad|reprovad|cancelad|finalizad|pago|recebido|conclu/i.test(String(x.status||''));
  const requisicoesAtrasadas=abertos.filter(x=>x.__modulo==='requisicoes').filter(x=>{const st=String(x.status||'').toLowerCase();if(encerrado(x)||!(/análise|pendente|aguardando|aprova/i.test(st)))return false;const meta=configs.requisicoes||24;return Date.now()-dataMs(x.etapaIniciadaEm||x.criadoEm)>meta*3600000;}).length;
  const pedidosVencidos=abertos.filter(x=>x.__modulo==='pedidos').filter(x=>{const st=String(x.status||'').toLowerCase();if(/cancel|recus|reprov|finaliz|recebid|conclu|fechado|entregue/.test(st))return false;const prazo=x.dataPrevista||x.dataEntregaPrevista||x.prazoEntrega||x.vencimento;const ms=dataParaMs(prazo);return !!ms&&ms<new Date().setHours(0,0,0,0);}).length;
- const recs=(d.modulos.find(m=>m.id==='recebimentos')?.docs||[]);const recAdmin=recs.filter(x=>String(x.statusRecebimento||x.status||'').toUpperCase()==='PENDENTE_ADMIN').length;const recConcluidos=recs.filter(x=>String(x.statusRecebimento||x.status||'').toUpperCase().startsWith('CONCLUIDO')).length;const recParciais=recs.filter(x=>(x.itensConferencia||[]).some(i=>Number(i.quantidadeAceita||0)<Number(i.quantidadePedido||0))).length;const recEstoque=recs.filter(x=>!x.estoqueLancado&&String(x.statusEstoque||'').toUpperCase()==='PENDENTE_LANCAMENTO'&&(x.itensConferencia||[]).some(i=>Number(i.quantidadeAceita||0)>0)&&!(x.itensConferencia||[]).some(i=>i.statusConferencia==='PENDENTE_ADMIN')).length;const totalAlertas=requisicoesAtrasadas+pedidosVencidos+emSla+atrasados+criticos+excesso+recAdmin+recEstoque;const cards=[['Registros no período',todos.length],['Alertas gerais',totalAlertas],['Requisições aguardando aprovação em atraso',requisicoesAtrasadas],['Pedidos de compra vencidos',pedidosVencidos],['Recebimentos aguardando ADMIN_MASTER',recAdmin],['Recebimentos concluídos',recConcluidos],['Recebimentos com saldo pendente',recParciais],['Recebimentos aguardando lançamento no estoque',recEstoque],['Pendências operacionais',pendentes],['SLA vencido',emSla],['Sem meta de SLA',semMeta],['Itens abaixo do mínimo',criticos],['Itens acima do máximo',excesso],['Movimentações de estoque',(d.movs||[]).length]];
+ const recs=(d.modulos.find(m=>m.id==='recebimentos')?.docs||[]);const recAdmin=recs.filter(x=>String(x.statusRecebimento||x.status||'').toUpperCase()==='PENDENTE_ADMIN').length;const recConcluidos=recs.filter(x=>String(x.statusRecebimento||x.status||'').toUpperCase().startsWith('CONCLUIDO')).length;const recParciais=recs.filter(x=>(x.itensConferencia||[]).some(i=>Number(i.quantidadeAceita||0)<Number(i.quantidadePedido||0))).length;const recEstoque=recs.filter(x=>!x.estoqueLancado&&String(x.statusEstoque||'').toUpperCase()==='PENDENTE_LANCAMENTO'&&(x.itensConferencia||[]).some(i=>Number(i.quantidadeAceita||0)>0)&&!(x.itensConferencia||[]).some(i=>i.statusConferencia==='PENDENTE_ADMIN')).length;const totalAlertas=requisicoesAtrasadas+pedidosVencidos+emSla+atrasados+criticos+excesso+recAdmin+recEstoque;const cards=[['Registros no período',todos.length],['Alertas gerais',totalAlertas],['Requisições aguardando aprovação em atraso',requisicoesAtrasadas],['Pedidos de compra vencidos',pedidosVencidos],['Recebimentos aguardando ADMIN_MASTER',recAdmin],['Recebimentos concluídos',recConcluidos],['Recebimentos com saldo pendente',recParciais],['Recebimentos aguardando lançamento no estoque',recEstoque],['Pendências operacionais',pendentes],['SLA vencido',emSla],['Sem meta de SLA',semMeta],['Itens abaixo do mínimo',criticos],['Itens acima do máximo',excesso],['Movimentações de estoque',d.movsCount===null?'—':Number(d.movsCount??(d.movs||[]).length)]];
  el('indicadoresDash').innerHTML=cards.map(([n,v])=>`<div class="card ${v&&(/alertas|atrasados|mínimo|máximo|vencidos/i.test(n))?'metric-alert':''}"><span class="muted">${n}</span><div class="number">${v}</div></div>`).join('');
  const tipo=el('visaoDash')?.value||'volume';let barras=[];
  if(tipo==='volume'){barras=d.modulos.map(m=>({nome:m.nome.replace(' de compra','').replace('Validação ','Fiscal'),valor:m.total}));el('tituloGrafico').textContent='Volume de registros por módulo'}
@@ -741,6 +742,7 @@ async function carregarCadastros(){
  centrosCusto=ativos.filter(x=>["CENTRO_CUSTO","Centro de custo"].includes(x.tipo));
  locaisEntrega=ativos.filter(x=>["LOCAL_ENTREGA","Local de entrega"].includes(x.tipo));
  setores=ativos.filter(x=>["SETOR","Setor"].includes(x.tipo));
+ cadastrosCarregados=true;
  return todos;
 }
 
@@ -765,10 +767,9 @@ function campoHTML(f){
  }
  if(tipo==="unidade"||tipo==="criticidade"||tipo==="categoria"||tipo==="fornecedor"||tipo==="centroCusto"||tipo==="localEntrega"||tipo==="setor"||tipo==="select"){
   const lista=tipo==="select"?opcoes:(listas[tipo]||[]);
-  return `<div><label>${nome}</label><select name="${chave}" ${["categoria"].includes(tipo)?"":"required"}>
-   <option value="">${tipo==="categoria"?"Opcional — selecione":"Selecione uma opção cadastrada"}</option>
-   ${lista.map(x=>`<option value="${escapar(x)}">${escapar(x)}</option>`).join("")}
-  </select></div>`;
+  const listaUnica=[...new Set((lista||[]).filter(Boolean).map(x=>String(x).trim()))];
+  const idLista=`sugestoes_${chave}`;
+  return `<div><label>${nome}</label><input type="text" name="${chave}" list="${idLista}" data-suggestion-list="${idLista}" autocomplete="off" ${chave==="categoria"?"":"required"} placeholder="Digite para localizar e selecionar"><datalist id="${idLista}">${listaUnica.map(x=>`<option value="${escapar(x)}"></option>`).join("")}</datalist></div>`;
  }
  const opcionais=["descricao","observacao","resultado","problema","decisao","tratativa","naoConformidade"];
  return `<div><label>${nome}</label><input name="${chave}" type="${tipo}" ${tipo==="number"?'min="0" step="any"':""} ${opcionais.includes(chave)?"":"required"}></div>`;
@@ -871,7 +872,7 @@ async function mostrarModuloDados(modulo){
   <div class="panel-head">
    <div><h2>${modulo.nome}</h2><small class="muted">${modulo.id==="pedidos"?"Ordens de compra geradas a partir dos mapas aprovados. Edite os dados comerciais aqui; o mapa permanece como histórico.":"Registros do módulo."}</small></div>
    <div class="toolbar">
-    <input id="filtroTabela" placeholder="Pesquisar registros...">
+    <input id="filtroTabela" placeholder="Pesquisar nesta página...">
     <button class="secondary" id="selecionarVisiveis">Selecionar todos</button>
     <button class="secondary danger" id="excluirSelecionados" disabled>Excluir selecionados (0)</button>
     ${modulo.id==="requisicoes"?'<button class="secondary" id="modeloHistoricoCSV">Modelo CSV histórico</button><button class="primary" id="importarHistoricoCSV">Importar histórico CSV</button><input id="arquivoHistoricoCSV" type="file" accept=".csv,text/csv" class="hidden">':''}
@@ -919,6 +920,13 @@ async function mostrarModuloDados(modulo){
   b.disabled=true;
   try{
    const dados=Object.fromEntries(new FormData(form).entries());
+   for(const campo of form.querySelectorAll('[data-suggestion-list]')){
+    const lista=el(campo.dataset.suggestionList);
+    const permitidos=lista?[...lista.options].map(o=>o.value):[];
+    const valor=String(campo.value||'').trim();
+    const original=registroEditando?registros.find(r=>r.id===registroEditando):null;const valorOriginal=String(original?.[campo.name]??'').trim();if(valor&&!permitidos.includes(valor)&&valor!==valorOriginal)throw new Error(`Selecione uma opção cadastrada no campo: ${campo.name}.`);
+    if(campo.required&&!valor)throw new Error(`Preencha o campo: ${campo.name}.`);
+   }
    if(modulo.id==="requisicoes"&&!dados.dataSolicitacao)dados.dataSolicitacao=dataLocalISOAgora();
    lista.forEach(f=>{
     if(f[2]==="number"&&dados[f[0]]!=="")dados[f[0]]=Number(dados[f[0]]);
@@ -951,13 +959,13 @@ async function mostrarModuloDados(modulo){
    form.reset();el("painelFormulario").classList.add("hidden");
    el("mensagemFormulario").textContent="Registro salvo com sucesso.";
    el("mensagemFormulario").className="message success";
-   await carregarRegistros(modulo);
+   await carregarRegistros(modulo,true);
   }catch(err){
    el("mensagemFormulario").textContent=erro(err);
    el("mensagemFormulario").className="message danger";
   }finally{b.disabled=false}
  };
- await carregarRegistros(modulo);
+ await carregarRegistros(modulo,true);
 }
 
 
@@ -995,7 +1003,7 @@ async function importarHistoricoRequisicoes(e){
   const existenteSnap=await getDocs(collection(db,'requisicoes'));const chaves=new Set(existenteSnap.docs.filter(d=>d.data().historicoImportado===true).map(d=>chaveHistoricaRequisicao(d.data())));
   const unicos=[];let duplicados=0;for(const r of preparados){const chave=chaveHistoricaRequisicao(r);if(chaves.has(chave)){duplicados++;continue;}chaves.add(chave);unicos.push(r);}
   let importados=0;for(let i=0;i<unicos.length;i+=350){const lote=writeBatch(db);for(const r of unicos.slice(i,i+350)){const ref=doc(collection(db,'requisicoes'));lote.set(ref,r);importados++;}await lote.commit();}
-  await carregarRegistros({id:'requisicoes'});alert(`Importação histórica concluída.\n\nImportados: ${importados}\nDuplicados ignorados: ${duplicados}\nLinhas inválidas ignoradas: ${invalidos}\n\nOs registros foram gravados como HISTÓRICO e não entram no fluxo de aprovação/cotação.`);
+  await carregarRegistros({id:'requisicoes'},true);alert(`Importação histórica concluída.\n\nImportados: ${importados}\nDuplicados ignorados: ${duplicados}\nLinhas inválidas ignoradas: ${invalidos}\n\nOs registros foram gravados como HISTÓRICO e não entram no fluxo de aprovação/cotação.`);
  }catch(err){alert('Não foi possível importar o histórico: '+erro(err));}
  finally{if(botao){botao.disabled=false;botao.textContent='Importar histórico CSV';}e.target.value='';}
 }
@@ -1146,8 +1154,9 @@ function dataParaMs(v){
 function formatarDataBR(v){const ms=dataParaMs(v);return ms?new Date(ms).toLocaleDateString('pt-BR'):'—'}
 async function consultarEstoqueRequisicao(item){
  try{
-  const snap=await getDocs(collection(db,'estoque_saldos'));
-  const saldos=snap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>(x.itemId&&x.itemId===item.id)||(!x.itemId&&item.codigo&&x.itemCodigo===item.codigo));
+  let snap=await getDocs(query(collection(db,'estoque_saldos'),where('itemId','==',item.id)));
+  let saldos=snap.docs.map(d=>({id:d.id,...d.data()}));
+  if(!saldos.length&&item.codigo){snap=await getDocs(query(collection(db,'estoque_saldos'),where('itemCodigo','==',item.codigo)));saldos=snap.docs.map(d=>({id:d.id,...d.data()}));}
   const quantidade=saldos.reduce((a,x)=>a+Number(x.quantidade||0),0);
   const mins=saldos.filter(x=>x.estoqueMinimo!==undefined&&x.estoqueMinimo!==null).reduce((a,x)=>a+Number(x.estoqueMinimo||0),0);
   const maxs=saldos.filter(x=>x.estoqueMaximo!==undefined&&x.estoqueMaximo!==null).reduce((a,x)=>a+Number(x.estoqueMaximo||0),0);
@@ -1185,19 +1194,21 @@ async function preencherItem(){
  if(painel){const cls=pos.status==='SEM ESTOQUE'||pos.status==='ABAIXO DO MÍNIMO'?'stock-danger':pos.status.includes('ATENÇÃO')||pos.status==='ACIMA DO MÁXIMO'?'stock-warning':pos.status==='ESTOQUE NORMAL'?'stock-good':'stock-info';painel.className='note stock-note '+cls;painel.innerHTML=`<b>${escapar(pos.status)}</b><br>ID do item: ${escapar(item.codigo||item.id)} | Saldo atual: ${pos.quantidade===null?'Não disponível':pos.quantidade.toLocaleString('pt-BR')} ${escapar(item.unidade||'UN')} | Estoque mínimo: ${pos.minimo===null?'Não definido':pos.minimo.toLocaleString('pt-BR')} | Estoque máximo: ${pos.maximo===null?'Não definido':pos.maximo.toLocaleString('pt-BR')}${pos.erro?`<br><small>${escapar(pos.erro)}</small>`:''}`;}
 }
 
-async function carregarRegistros(modulo){
+let registrosCursorStack=[],registrosCachePaginas=[],registrosPagina=0,registrosModuloPaginado='',registrosTemProxima=false,registrosProximaPorPagina=[];
+async function carregarRegistros(modulo,reset=true){
  try{
-  let snap;
-  try{
-   snap=await getDocs(query(collection(db,modulo.id),orderBy("criadoEm","desc")));
-  }catch{
-   snap=await getDocs(collection(db,modulo.id));
-  }
-  registros=snap.docs.map(d=>({id:d.id,...d.data()}));
+  if(reset||registrosModuloPaginado!==modulo.id){registrosCursorStack=[];registrosCachePaginas=[];registrosProximaPorPagina=[];registrosPagina=0;registrosModuloPaginado=modulo.id;}
+  let pagina=registrosCachePaginas[registrosPagina];
+  if(!pagina){pagina=await buscarPaginaCriadoEm(modulo.id,registrosPagina,registrosCursorStack);registrosCachePaginas[registrosPagina]=pagina;if(registrosPagina>0&&!pagina.length){registrosProximaPorPagina[registrosPagina-1]=false;registrosPagina--;pagina=registrosCachePaginas[registrosPagina]||[];}else registrosProximaPorPagina[registrosPagina]=pagina.length===FIRESTORE_PAGE_SIZE;}
+  registros=pagina;registrosTemProxima=registrosProximaPorPagina[registrosPagina]??(pagina.length===FIRESTORE_PAGE_SIZE);
   desenharTabela();
  }catch(e){
-  el("corpoTabela").innerHTML=`<tr><td class="empty">${escapar(erro(e))}</td></tr>`;
+  const corpo=el("corpoTabela");if(corpo)corpo.innerHTML=`<tr><td class="empty">${escapar(erro(e))}</td></tr>`;
  }
+}
+async function navegarPaginaRegistros(direcao){
+ if(direcao<0&&registrosPagina>0){registrosPagina--;await carregarRegistros({id:registrosModuloPaginado},false);return;}
+ if(direcao>0&&registrosTemProxima){registrosPagina++;await carregarRegistros({id:registrosModuloPaginado},false);}
 }
 
 function registrosFiltrados(){const termo=(el("filtroTabela")?.value||"").toLowerCase();const lista=registros.filter(r=>JSON.stringify(r).toLowerCase().includes(termo)&&dentroPeriodoGlobal(r,moduloAtual));if(moduloAtual==="requisicoes")lista.sort((a,b)=>dataParaMs(b.dataSolicitacao||b.criadoEm)-dataParaMs(a.dataSolicitacao||a.criadoEm));return lista;}
@@ -1224,13 +1235,14 @@ function desenharTabela(){
  document.querySelectorAll('[data-aprovar]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await decidirEtapa(moduloAtual,b.dataset.aprovar,'aprovar')}catch(e){alert('Falha ao validar/avançar: '+erro(e));b.disabled=false}});
  document.querySelectorAll('[data-recusar]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await decidirEtapa(moduloAtual,b.dataset.recusar,'recusar')}catch(e){alert('Falha ao recusar: '+erro(e));b.disabled=false}});
  document.querySelectorAll('[data-cancelar]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await decidirEtapa(moduloAtual,b.dataset.cancelar,'cancelar')}catch(e){alert('Falha ao cancelar: '+erro(e));b.disabled=false}});
+ const pag=el('paginacaoRegistros');if(pag){pag.innerHTML=`<div class="toolbar" style="justify-content:flex-end;margin-top:12px"><button type="button" class="secondary" id="regAnterior" ${registrosPagina===0?'disabled':''}>Anterior</button><span class="muted">Página ${registrosPagina+1} — ${registros.length} registro(s) carregado(s)</span><button type="button" class="secondary" id="regProxima" ${!registrosTemProxima?'disabled':''}>Próxima</button></div><small class="muted">A consulta ao Firestore é limitada a 5 documentos por página. A busca textual atua na página carregada.</small>`;el('regAnterior')?.addEventListener('click',()=>navegarPaginaRegistros(-1));el('regProxima')?.addEventListener('click',()=>navegarPaginaRegistros(1));}
  atualizarBotaoExcluir();
 }
 function atualizarBotaoExcluir(){const b=el('excluirSelecionados');if(!b)return;b.disabled=!admin()||registrosSelecionados.size===0;b.textContent=`Excluir selecionados (${registrosSelecionados.size})`;b.title=admin()?'Exclusão permanente':'Somente ADMIN_MASTER pode excluir';}
 async function excluirRegistrosSelecionados(){
  if(!admin())return alert('Somente ADMIN_MASTER pode excluir registros.');const ids=[...registrosSelecionados];if(!ids.length)return;
  const ok=confirm(`Confirma excluir permanentemente ${ids.length} registro(s) do módulo ${moduloAtual}? Esta ação não pode ser desfeita. O histórico relacionado não será apagado automaticamente.`);if(!ok)return;
- const b=el('excluirSelecionados');b.disabled=true;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,moduloAtual,id)));await lote.commit();}registrosSelecionados.clear();await carregarRegistros({id:moduloAtual});alert(`${ids.length} registro(s) excluído(s).`)}catch(e){alert('Não foi possível concluir a exclusão: '+erro(e));b.disabled=false;atualizarBotaoExcluir()}
+ const b=el('excluirSelecionados');b.disabled=true;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,moduloAtual,id)));await lote.commit();}registrosSelecionados.clear();await carregarRegistros({id:moduloAtual},true);alert(`${ids.length} registro(s) excluído(s).`)}catch(e){alert('Não foi possível concluir a exclusão: '+erro(e));b.disabled=false;atualizarBotaoExcluir()}
 }
 
 /* MÓDULO CADASTRO GERAL — BASE ÚNICA E PADRONIZADA */
@@ -1584,6 +1596,37 @@ async function desenharOpcoes(tipo,padroes){
 let estoqueLocais=[], estoqueItens=[], estoqueAba="saldo";
 const colecao=(nome)=>collection(db,nome);
 async function buscarDocs(nome){const s=await getDocs(colecao(nome));return s.docs.map(d=>({id:d.id,...d.data()}));}
+const FIRESTORE_PAGE_SIZE=5;
+async function buscarDocsEntreDatasCriacao(nome,inicio,fim){
+ const filtros=[];
+ if(inicio)filtros.push(where('criadoEm','>=',Timestamp.fromMillis(inicio)));
+ if(fim)filtros.push(where('criadoEm','<=',Timestamp.fromMillis(fim)));
+ filtros.push(orderBy('criadoEm','desc'));
+ const snap=await getDocs(query(colecao(nome),...filtros));
+ return snap.docs.map(d=>({id:d.id,...d.data()}));
+}
+async function contarDocsEntreDatasCriacao(nome,inicio,fim,todos=false){
+ const ref=colecao(nome);
+ if(todos)return (await getCountFromServer(ref)).data().count;
+ const filtros=[];
+ if(inicio)filtros.push(where('criadoEm','>=',Timestamp.fromMillis(inicio)));
+ if(fim)filtros.push(where('criadoEm','<=',Timestamp.fromMillis(fim)));
+ return (await getCountFromServer(query(ref,...filtros))).data().count;
+}
+async function buscarPaginaCriadoEm(nome,pagina,cursorStack){
+ const filtros=[];
+ if(periodoGlobal!=='todos'){
+  const faixa=intervaloPeriodoGlobal();
+  if(faixa.inicio!==null)filtros.push(where('criadoEm','>=',Timestamp.fromMillis(faixa.inicio)));
+  if(faixa.fim!==null)filtros.push(where('criadoEm','<=',Timestamp.fromMillis(faixa.fim)));
+ }
+ filtros.push(orderBy('criadoEm','desc'));
+ if(pagina>0){const cursor=cursorStack[pagina-1];if(!cursor)throw new Error('Cursor de paginação não encontrado. Volte à primeira página e tente novamente.');filtros.push(startAfter(cursor));}
+ filtros.push(limit(FIRESTORE_PAGE_SIZE));
+ const snap=await getDocs(query(colecao(nome),...filtros));
+ if(snap.docs.length)cursorStack[pagina]=snap.docs[snap.docs.length-1];
+ return snap.docs.map(d=>({id:d.id,...d.data()}));
+}
 async function garantirAlmoxarifado(){
  let locais=await buscarDocs("almoxarifados");
  if(!locais.some(x=>x.tipo==="CENTRAL") && podeConfigurarEstoque()){
@@ -1594,8 +1637,9 @@ async function garantirAlmoxarifado(){
 }
 async function mostrarEstoque(){
  try{
-  [estoqueLocais,estoqueItens]=await Promise.all([garantirAlmoxarifado(),buscarDocs("cadastros")]);
-  estoqueItens=estoqueItens.filter(x=>x.tipo==="ITEM"&&x.ativo!==false);
+  if(!cadastrosCarregados)await carregarCadastros();
+  estoqueLocais=await garantirAlmoxarifado();
+  estoqueItens=(itens||[]).filter(x=>x.ativo!==false);
   el("content").innerHTML=`<h2>Almoxarifado Central</h2><p class="muted">Controle de saldo, entradas, saídas, transferências e inventários por local.</p>
   <div class="note">As quantidades aceitas nos recebimentos podem ser lançadas no estoque pelo ADMIN_MASTER após a conferência e a decisão de todas as divergências. Movimentações manuais e ajustes permanecem disponíveis nesta área.</div>
   <div class="tabs">
@@ -1706,9 +1750,10 @@ async function confirmarImportacaoEstoque(existentes){
 async function importarEstoqueCSV(file){return prepararImportacaoEstoque(file);}
 async function telaParametrosEstoque(){
  const saldos=await buscarDocs('estoque_saldos');const configurados=saldos.filter(x=>x.estoqueMinimo!==undefined||x.estoqueMaximo!==undefined);
- el('areaEstoque').innerHTML=`<div class="panel"><h3>Política de estoque por local</h3><p class="muted">Defina níveis de reposição e capacidade desejada para cada combinação de item e almoxarifado/ferramentaria.</p><form id="formParametros"><div class="form-grid"><div><label>Local</label><select name="localId" required><option value="">Selecione</option>${opcoesLocais()}</select></div><div><label>Item do catálogo</label><select name="itemId" required><option value="">Selecione</option>${opcoesItens()}</select></div><div><label>Estoque mínimo</label><input name="estoqueMinimo" type="number" min="0" step="any" required></div><div><label>Estoque máximo</label><input name="estoqueMaximo" type="number" min="0" step="any" required></div></div><div class="actions"><button class="primary">Salvar parâmetros</button></div><div id="msgParametros" class="message"></div></form></div><div class="panel"><h3>Parâmetros cadastrados</h3><div class="table-wrap"><table><thead><tr><th>Local</th><th>Item</th><th>Saldo atual</th><th>Mínimo</th><th>Máximo</th><th>Ação</th></tr></thead><tbody>${configurados.map(x=>`<tr><td>${escapar(x.localNome||'')}</td><td>${escapar(x.itemCodigo||'')} — ${escapar(x.itemNome||'')}</td><td>${Number(x.quantidade||0)}</td><td>${x.estoqueMinimo}</td><td>${x.estoqueMaximo}</td><td><button class="secondary" data-editar-param="${escapar(x.localId+'|'+x.itemId)}">Editar</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum parâmetro definido.</td></tr>'}</tbody></table></div></div>`;
- el('formParametros').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget).entries());d.estoqueMinimo=Number(d.estoqueMinimo);d.estoqueMaximo=Number(d.estoqueMaximo);if(d.estoqueMaximo<d.estoqueMinimo)return alert('O estoque máximo deve ser maior ou igual ao mínimo.');const item=estoqueItens.find(x=>x.id===d.itemId),local=estoqueLocais.find(x=>x.id===d.localId);const ref=doc(db,'estoque_saldos',d.localId+'_'+d.itemId);try{await runTransaction(db,async tx=>{const snap=await tx.get(ref);tx.set(ref,{localId:local.id,localNome:local.nome,itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:snap.exists()?Number(snap.data().quantidade||0):0,estoqueMinimo:d.estoqueMinimo,estoqueMaximo:d.estoqueMaximo,atualizadoEm:serverTimestamp(),parametrosAtualizadosPor:usuario.uid},{merge:true})});el('msgParametros').className='message success';el('msgParametros').textContent='Parâmetros de estoque salvos.';await telaParametrosEstoque()}catch(err){el('msgParametros').className='message danger';el('msgParametros').textContent=erro(err)}};
- document.querySelectorAll('[data-editar-param]').forEach(b=>b.onclick=()=>{const [localId,itemId]=b.dataset.editarParam.split('|');const x=configurados.find(z=>z.localId===localId&&z.itemId===itemId);const f=el('formParametros');f.elements.localId.value=localId;f.elements.itemId.value=itemId;f.elements.estoqueMinimo.value=x.estoqueMinimo;f.elements.estoqueMaximo.value=x.estoqueMaximo;f.scrollIntoView({behavior:'smooth'})});
+ const opcoesCatalogo=estoqueItens.map(x=>{const rotulo=(x.codigo?x.codigo+' — ':'')+x.nome;return `<option value="${escapar(rotulo)}" label="${escapar(x.unidade||'UN')}"></option>`}).join('');
+ el('areaEstoque').innerHTML=`<div class="panel"><h3>Política de estoque por local</h3><p class="muted">Defina níveis de reposição e capacidade desejada para cada combinação de item e almoxarifado/ferramentaria.</p><form id="formParametros"><div class="form-grid"><div><label>Local</label><select name="localId" required><option value="">Selecione</option>${opcoesLocais()}</select></div><div><label>Item do catálogo</label><input type="text" name="itemBusca" list="listaItensParametros" autocomplete="off" placeholder="Digite código ou descrição" required><datalist id="listaItensParametros">${opcoesCatalogo}</datalist></div><div><label>Estoque mínimo</label><input name="estoqueMinimo" type="number" min="0" step="any" required></div><div><label>Estoque máximo</label><input name="estoqueMaximo" type="number" min="0" step="any" required></div></div><div class="actions"><button class="primary">Salvar parâmetros</button></div><div id="msgParametros" class="message"></div></form></div><div class="panel"><h3>Parâmetros cadastrados</h3><div class="table-wrap"><table><thead><tr><th>Local</th><th>Item</th><th>Saldo atual</th><th>Mínimo</th><th>Máximo</th><th>Ação</th></tr></thead><tbody>${configurados.map(x=>`<tr><td>${escapar(x.localNome||'')}</td><td>${escapar(x.itemCodigo||'')} — ${escapar(x.itemNome||'')}</td><td>${Number(x.quantidade||0)}</td><td>${x.estoqueMinimo}</td><td>${x.estoqueMaximo}</td><td><button class="secondary" data-editar-param="${escapar(x.localId+'|'+x.itemId)}">Editar</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum parâmetro definido.</td></tr>'}</tbody></table></div></div>`;
+ el('formParametros').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget).entries());const item=estoqueItens.find(x=>{const r=(x.codigo?x.codigo+' — ':'')+x.nome;return r===String(d.itemBusca||'').trim()||x.id===d.itemBusca||x.codigo===d.itemBusca||x.nome===d.itemBusca});if(!item)return alert('Selecione um item válido do catálogo pela lista de sugestões.');d.itemId=item.id;d.estoqueMinimo=Number(d.estoqueMinimo);d.estoqueMaximo=Number(d.estoqueMaximo);if(d.estoqueMaximo<d.estoqueMinimo)return alert('O estoque máximo deve ser maior ou igual ao mínimo.');const local=estoqueLocais.find(x=>x.id===d.localId);if(!local)return alert('Selecione um local válido.');const ref=doc(db,'estoque_saldos',d.localId+'_'+d.itemId);try{await runTransaction(db,async tx=>{const snap=await tx.get(ref);tx.set(ref,{localId:local.id,localNome:local.nome,itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:snap.exists()?Number(snap.data().quantidade||0):0,estoqueMinimo:d.estoqueMinimo,estoqueMaximo:d.estoqueMaximo,atualizadoEm:serverTimestamp(),parametrosAtualizadosPor:usuario.uid},{merge:true})});el('msgParametros').className='message success';el('msgParametros').textContent='Parâmetros de estoque salvos.';await telaParametrosEstoque()}catch(err){el('msgParametros').className='message danger';el('msgParametros').textContent=erro(err)}};
+ document.querySelectorAll('[data-editar-param]').forEach(b=>b.onclick=()=>{const [localId,itemId]=b.dataset.editarParam.split('|');const x=configurados.find(z=>z.localId===localId&&z.itemId===itemId);const item=estoqueItens.find(z=>z.id===itemId);if(!x)return;const f=el('formParametros');f.elements.localId.value=localId;f.elements.itemBusca.value=item?(item.codigo?item.codigo+' — ':'')+item.nome:(x.itemCodigo?x.itemCodigo+' — ':'')+x.itemNome;f.elements.estoqueMinimo.value=x.estoqueMinimo;f.elements.estoqueMaximo.value=x.estoqueMaximo;f.scrollIntoView({behavior:'smooth'})});
 }
 
 let tiposMovimentacaoEstoque=[], tiposMovimentacaoTodos=[];
@@ -1747,9 +1792,25 @@ function gerarPdfMovimentacoesSelecionadas(movimentacoes){
  const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório agrupado de movimentações</title><style>body{font:12px Arial;color:#222;margin:28px}h1{font-size:20px}h2{font-size:15px;margin:18px 0 8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:12px 0}.meta div{border:1px solid #ccc;padding:7px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #bbb;padding:7px;text-align:left}th{background:#eee}.grupo{margin:0 0 28px;page-break-inside:avoid}.obs{border:1px solid #ccc;padding:8px}.cab{margin-bottom:16px}@media print{.grupo{page-break-inside:avoid}}</style></head><body><h1>PAINEL GESTOR — RELATÓRIO DE MOVIMENTAÇÕES</h1><div class="cab"><b>Movimentações selecionadas:</b> ${movimentacoes.length} | <b>Gerado em:</b> ${escapar(dataGeracao)}</div>${grupos}<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
  const w=window.open('','_blank');if(!w)throw new Error('O navegador bloqueou a janela do PDF. Permita pop-ups para este site.');w.document.open();w.document.write(html);w.document.close();
 }
+let movimentacoesCursorStack=[],movimentacoesPagina=0,movimentacoesPaginaDocs=[],movimentacoesPaginaCache=[],movimentacoesTemProximaPorPagina=[],movimentacoesSelecionadas=new Map();
+async function carregarPaginaHistoricoMov(){
+ const area=el('historicoMovArea');if(!area)return;
+ area.innerHTML='<div class="panel muted">Carregando até 5 movimentações...</div>';
+ try{if(movimentacoesPaginaCache[movimentacoesPagina])movimentacoesPaginaDocs=movimentacoesPaginaCache[movimentacoesPagina];else{movimentacoesPaginaDocs=await buscarPaginaCriadoEm('estoque_movimentacoes',movimentacoesPagina,movimentacoesCursorStack);movimentacoesPaginaCache[movimentacoesPagina]=movimentacoesPaginaDocs;if(movimentacoesPagina>0&&!movimentacoesPaginaDocs.length){movimentacoesTemProximaPorPagina[movimentacoesPagina-1]=false;movimentacoesPagina--;movimentacoesPaginaDocs=movimentacoesPaginaCache[movimentacoesPagina]||[];}else movimentacoesTemProximaPorPagina[movimentacoesPagina]=movimentacoesPaginaDocs.length===FIRESTORE_PAGE_SIZE;}renderHistoricoMovimentacoes();}
+ catch(e){area.innerHTML=`<div class="panel danger">Falha ao consultar histórico: ${escapar(erro(e))}</div>`;}
+}
+function renderHistoricoMovimentacoes(){
+ const area=el('historicoMovArea');if(!area)return;const movs=movimentacoesPaginaDocs;
+ area.innerHTML=`<div class="panel"><div class="panel-head"><div><h3>Histórico de movimentações</h3><p class="muted">Consulta paginada diretamente no Firestore: no máximo 5 documentos por página. Selecione registros em páginas diferentes e gere um único PDF.</p></div><span class="status">${movs.length} nesta página</span></div><div class="toolbar" style="margin:10px 0"><label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="selecionarTodasMov" style="width:auto"> Selecionar esta página</label><button type="button" class="primary" id="pdfMovSelecionadas">Gerar PDF das selecionadas (${movimentacoesSelecionadas.size})</button><small id="contadorMovSelecionadas" class="muted">${movimentacoesSelecionadas.size} selecionada(s) no total</small></div><div class="table-wrap"><table><thead><tr><th>Selecionar</th><th>Código</th><th>Data</th><th>Tipo</th><th>Local</th><th>Itens</th><th>Responsável</th></tr></thead><tbody>${movs.map(m=>{const n=Array.isArray(m.itens)?m.itens.length:1;const dt=m.criadoEm?.toDate?m.criadoEm.toDate().toLocaleString('pt-BR'):(m.dataTexto||'—');return `<tr><td><input type="checkbox" class="check-mov-pdf" data-id-mov-pdf="${escapar(m.id)}" ${movimentacoesSelecionadas.has(m.id)?'checked':''} style="width:auto"></td><td>${escapar(m.codigo||m.id)}</td><td>${escapar(dt)}</td><td>${escapar(m.tipoNome||m.tipo||'')}</td><td>${escapar(m.localNome||'')}</td><td>${n}</td><td>${escapar(m.responsavelEmail||'')}</td></tr>`}).join('')||'<tr><td colspan="7" class="empty">Nenhuma movimentação encontrada nesta página/período.</td></tr>'}</tbody></table></div><div class="toolbar" style="justify-content:flex-end;margin-top:12px"><button type="button" class="secondary" id="movAnterior" ${movimentacoesPagina===0?'disabled':''}>Anterior</button><span class="muted">Página ${movimentacoesPagina+1}</span><button type="button" class="secondary" id="movProxima" ${movimentacoesTemProximaPorPagina[movimentacoesPagina]===false||movs.length<FIRESTORE_PAGE_SIZE?'disabled':''}>Próxima</button></div><small class="muted">A ordenação usa o campo criadoEm. Registros legados sem esse campo não entram nesta consulta paginada.</small></div>`;
+ const atualizar=()=>{const n=movimentacoesSelecionadas.size;const b=el('pdfMovSelecionadas');if(b)b.textContent=`Gerar PDF das selecionadas (${n})`;const c=el('contadorMovSelecionadas');if(c)c.textContent=`${n} selecionada(s) no total`};
+ area.querySelectorAll('.check-mov-pdf').forEach(c=>c.onchange=()=>{const m=movs.find(x=>x.id===c.dataset.idMovPdf);if(c.checked&&m)movimentacoesSelecionadas.set(m.id,m);else movimentacoesSelecionadas.delete(c.dataset.idMovPdf);atualizar()});
+ el('selecionarTodasMov')?.addEventListener('change',e=>{movs.forEach(m=>e.target.checked?movimentacoesSelecionadas.set(m.id,m):movimentacoesSelecionadas.delete(m.id));renderHistoricoMovimentacoes()});
+ el('pdfMovSelecionadas')?.addEventListener('click',()=>{const selecionadas=[...movimentacoesSelecionadas.values()];if(!selecionadas.length)return alert('Selecione pelo menos uma movimentação.');try{gerarPdfMovimentacoesSelecionadas(selecionadas)}catch(e){alert(erro(e))}});
+ el('movAnterior')?.addEventListener('click',async()=>{if(movimentacoesPagina>0){movimentacoesPagina--;await carregarPaginaHistoricoMov()}});
+ el('movProxima')?.addEventListener('click',async()=>{if(movs.length===FIRESTORE_PAGE_SIZE&&movimentacoesTemProximaPorPagina[movimentacoesPagina]!==false){movimentacoesPagina++;await carregarPaginaHistoricoMov()}});
+}
 async function telaMovimentacao(){
- await carregarTiposMovimentacao();
- const movs=(await buscarDocs('estoque_movimentacoes')).filter(x=>dentroPeriodoGlobal(x,'estoque')).sort((a,b)=>{const da=a.criadoEm?.toDate?a.criadoEm.toDate().getTime():0,db=b.criadoEm?.toDate?b.criadoEm.toDate().getTime():0;return db-da});
+ await carregarTiposMovimentacao();movimentacoesCursorStack=[];movimentacoesPagina=0;movimentacoesPaginaDocs=[];movimentacoesPaginaCache=[];movimentacoesTemProximaPorPagina=[];movimentacoesSelecionadas.clear();
  const podeMov=podeMovimentarEstoque();
  el('areaEstoque').innerHTML=`${podeMov?`<div class="panel"><div class="panel-head"><div><h3>Registrar movimentação</h3><p class="muted">Relacione os itens, marque quais serão concluídos e finalize em um único documento. Limite: 200 itens selecionados.</p></div></div><form id="formMov"><div class="form-grid">
  <div><label>Tipo de movimentação</label><select name="tipo" id="tipoMov" required>${opcoesTipoMovimentacao('ENTRADA_COMPRA')}</select></div>
@@ -1757,22 +1818,20 @@ async function telaMovimentacao(){
  <div id="destinoWrap" class="hidden"><label>Local de destino da transferência</label><select name="destinoId"><option value="">Selecione</option>${opcoesLocais()}</select></div>
  <div><label>Documento de referência (pedido/recebimento)</label><input name="documentoId" placeholder="Ex.: REC-2026-000001"></div>
  <div class="full"><label>Motivo / observação</label><textarea name="motivo" placeholder="Informe a justificativa ou referência da movimentação"></textarea></div>
- </div><div class="panel" style="margin-top:14px"><div class="panel-head"><h4>Itens da movimentação</h4><button type="button" class="secondary" id="adicionarItemMov">+ Adicionar item</button></div><div class="table-wrap"><table><thead><tr><th>Concluir</th><th style="min-width:260px">Item do catálogo</th><th>Quantidade</th><th>Unidade</th><th>Ação</th></tr></thead><tbody id="itensMov"></tbody></table></div></div><div class="actions"><button class="primary" type="submit">Concluir movimentação</button></div><div id="msgMov" class="message"></div></form></div>`:''}
- ${htmlFiltroPeriodoGlobal()}<div class="panel"><div class="panel-head"><div><h3>Histórico de movimentações</h3><p class="muted">Marque uma ou várias movimentações para gerar um único PDF agrupado. Use o filtro de período para localizar registros antigos.</p></div><span class="status">${movs.length} registro(s)</span></div><div class="toolbar" style="margin:10px 0"><label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="selecionarTodasMov" style="width:auto"> Selecionar todas do período</label><button type="button" class="primary" id="pdfMovSelecionadas">Gerar PDF das selecionadas</button><small id="contadorMovSelecionadas" class="muted">0 selecionada(s)</small></div><div class="table-wrap"><table><thead><tr><th>Selecionar</th><th>Código</th><th>Data</th><th>Tipo</th><th>Local</th><th>Itens</th><th>Responsável</th></tr></thead><tbody>${movs.map(m=>{const n=Array.isArray(m.itens)?m.itens.length:1;const dt=m.criadoEm?.toDate?m.criadoEm.toDate().toLocaleString('pt-BR'):(m.dataTexto||'—');return `<tr><td><input type="checkbox" class="check-mov-pdf" data-id-mov-pdf="${escapar(m.id)}" style="width:auto"></td><td>${escapar(m.codigo||m.id)}</td><td>${escapar(dt)}</td><td>${escapar(m.tipoNome||m.tipo||'')}</td><td>${escapar(m.localNome||'')}</td><td>${n}</td><td>${escapar(m.responsavelEmail||'')}</td></tr>`}).join('')||'<tr><td colspan="7" class="empty">Nenhuma movimentação registrada neste período.</td></tr>'}</tbody></table></div></div>`;
+ </div><div class="panel" style="margin-top:14px"><div class="panel-head"><h4>Itens da movimentação</h4><button type="button" class="secondary" id="adicionarItemMov">+ Adicionar item</button></div><datalist id="listaItensEstoqueMov">${estoqueItens.map(x=>`<option value="${escapar((x.codigo?x.codigo+' — ':'')+x.nome)}" label="${escapar(x.unidade||'UN')}"></option>`).join('')}</datalist><div class="table-wrap"><table><thead><tr><th>Concluir</th><th style="min-width:260px">Item do catálogo</th><th>Quantidade</th><th>Unidade</th><th>Ação</th></tr></thead><tbody id="itensMov"></tbody></table></div></div><div class="actions"><button class="primary" type="submit">Concluir movimentação</button></div><div id="msgMov" class="message"></div></form></div>`:''}
+ ${htmlFiltroPeriodoGlobal()}<div id="historicoMovArea"></div>`;
  inserirFiltroPeriodoGlobal();
- const atualizarContagemMov=()=>{const n=document.querySelectorAll('.check-mov-pdf:checked').length;const c=el('contadorMovSelecionadas');if(c)c.textContent=`${n} selecionada(s)`};
- document.querySelectorAll('.check-mov-pdf').forEach(c=>c.onchange=atualizarContagemMov);
- el('selecionarTodasMov')?.addEventListener('change',e=>{document.querySelectorAll('.check-mov-pdf').forEach(c=>c.checked=e.target.checked);atualizarContagemMov()});
- el('pdfMovSelecionadas')?.addEventListener('click',()=>{const ids=[...document.querySelectorAll('.check-mov-pdf:checked')].map(c=>c.dataset.idMovPdf);const selecionadas=movs.filter(m=>ids.includes(m.id));if(!selecionadas.length)return alert('Selecione pelo menos uma movimentação no histórico.');try{gerarPdfMovimentacoesSelecionadas(selecionadas)}catch(e){alert(erro(e))}});
+ await carregarPaginaHistoricoMov();
  if(!podeMov)return;
  let linhas=[];
- function desenharItensMov(){const tb=el('itensMov');if(!tb)return;tb.innerHTML=linhas.map((l,i)=>`<tr><td><label style="display:flex;align-items:center;gap:7px;margin:0"><input type="checkbox" data-incluir-mov="${i}" ${l.incluir!==false?'checked':''} style="width:auto"> Incluir</label></td><td><select data-item-mov="${i}" required><option value="">Selecione</option>${opcoesItens()}</select></td><td><input data-qtd-mov="${i}" type="number" min="0.0001" step="any" value="${l.quantidade||1}" required></td><td><span data-und-mov="${i}">${escapar(estoqueItens.find(x=>x.id===l.itemId)?.unidade||'—')}</span></td><td><button type="button" class="secondary" data-remover-mov="${i}">Remover</button></td></tr>`).join('');linhas.forEach((l,i)=>{const sel=document.querySelector(`[data-item-mov="${i}"]`);sel.value=l.itemId||'';const chk=document.querySelector(`[data-incluir-mov="${i}"]`);if(chk)chk.onchange=()=>l.incluir=chk.checked;sel.onchange=()=>{l.itemId=sel.value;const it=estoqueItens.find(x=>x.id===l.itemId);document.querySelector(`[data-und-mov="${i}"]`).textContent=it?.unidade||'—'};document.querySelector(`[data-qtd-mov="${i}"]`).onchange=e=>l.quantidade=Number(e.target.value)});document.querySelectorAll('[data-remover-mov]').forEach(b=>b.onclick=()=>{linhas.splice(Number(b.dataset.removerMov),1);desenharItensMov()})}
+ function rotuloItem(item){return (item.codigo?item.codigo+' — ':'')+item.nome}
+ function desenharItensMov(){const tb=el('itensMov');if(!tb)return;tb.innerHTML=linhas.map((l,i)=>{const item=estoqueItens.find(x=>x.id===l.itemId);return `<tr><td><label style="display:flex;align-items:center;gap:7px;margin:0"><input type="checkbox" data-incluir-mov="${i}" ${l.incluir!==false?'checked':''} style="width:auto"> Incluir</label></td><td><input type="text" data-item-mov="${i}" list="listaItensEstoqueMov" autocomplete="off" required placeholder="Digite código ou descrição" value="${escapar(item?rotuloItem(item):'')}"></td><td><input data-qtd-mov="${i}" type="number" min="0.0001" step="any" value="${l.quantidade||1}" required></td><td><span data-und-mov="${i}">${escapar(item?.unidade||'—')}</span></td><td><button type="button" class="secondary" data-remover-mov="${i}">Remover</button></td></tr>`}).join('');linhas.forEach((l,i)=>{const campo=document.querySelector(`[data-item-mov="${i}"]`);const chk=document.querySelector(`[data-incluir-mov="${i}"]`);if(chk)chk.onchange=()=>l.incluir=chk.checked;campo.onchange=()=>{const valor=campo.value.trim();const it=estoqueItens.find(x=>rotuloItem(x)===valor||x.id===valor||x.codigo===valor||x.nome===valor);if(!it){l.itemId='';document.querySelector(`[data-und-mov="${i}"]`).textContent='Item não selecionado';campo.setCustomValidity('Selecione um item existente do catálogo.')}else{l.itemId=it.id;document.querySelector(`[data-und-mov="${i}"]`).textContent=it.unidade||'UN';campo.setCustomValidity('')}};campo.oninput=()=>{if(!campo.value.trim()){l.itemId='';document.querySelector(`[data-und-mov="${i}"]`).textContent='—'}campo.setCustomValidity('')};document.querySelector(`[data-qtd-mov="${i}"]`).onchange=e=>l.quantidade=Number(e.target.value)});document.querySelectorAll('[data-remover-mov]').forEach(b=>b.onclick=()=>{linhas.splice(Number(b.dataset.removerMov),1);desenharItensMov()})}
  function adicionarLinhaMov(){if(linhas.length>=200)return alert('Limite de 200 itens por documento.');linhas.push({itemId:'',quantidade:1,incluir:true});desenharItensMov()}
  adicionarLinhaMov();el('adicionarItemMov').onclick=adicionarLinhaMov;
  el('tipoMov').onchange=e=>{const t=tiposMovimentacaoEstoque.find(x=>x.id===e.target.value);const transf=t?.efeito==='TRANSFERENCIA';el('destinoWrap').classList.toggle('hidden',!transf);el('formMov').elements.destinoId.required=transf;const label=el('localMovLabel');if(label)label.textContent=t?.efeito==='ENTRADA'?'Local de destino da entrada':'Local de origem da saída / transferência'};el('tipoMov').dispatchEvent(new Event('change'));
  el('formMov').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,b=form.querySelector('button[type="submit"]');b.disabled=true;const d=Object.fromEntries(new FormData(form).entries());try{
   const tipo=tiposMovimentacaoEstoque.find(x=>x.id===d.tipo);if(!tipo)throw new Error('Selecione um tipo de movimentação ativo.');if(!d.localId)throw new Error('Selecione o local.');if(!linhas.length)throw new Error('Adicione pelo menos um item.');const linhasSelecionadas=linhas.filter(l=>l.incluir!==false);if(!linhasSelecionadas.length)throw new Error('Marque pelo menos um item para concluir a movimentação.');if(linhasSelecionadas.length>200)throw new Error('O limite é 200 itens por movimentação.');
-  const itensMov=linhasSelecionadas.map(l=>{const item=estoqueItens.find(x=>x.id===l.itemId),q=Number(l.quantidade);if(!item)throw new Error('Selecione todos os itens.');if(!Number.isFinite(q)||q<=0)throw new Error('Informe quantidades maiores que zero.');return {itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:q}});
+  const itensMov=linhasSelecionadas.map(l=>{const item=estoqueItens.find(x=>x.id===l.itemId),q=Number(l.quantidade);if(!item)throw new Error('Selecione todos os itens pela lista de sugestões.');if(!Number.isFinite(q)||q<=0)throw new Error('Informe quantidades maiores que zero.');return {itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:q}});
   const ids=itensMov.map(x=>x.itemId);if(new Set(ids).size!==ids.length)throw new Error('Há item repetido. Mantenha uma linha por item e some as quantidades.');
   const local=estoqueLocais.find(x=>x.id===d.localId);if(!local||local.ativo===false)throw new Error('Local inválido ou inativo.');const transf=tipo.efeito==='TRANSFERENCIA';const destino=transf?estoqueLocais.find(x=>x.id===d.destinoId):null;if(transf&&(!destino||destino.ativo===false||destino.id===local.id))throw new Error('Escolha um destino ativo diferente da origem.');
   if(tipo.id==='ENTRADA_COMPRA'&&!String(d.documentoId||'').trim())throw new Error('Informe o documento de recebimento/conferência da compra aceita.');
@@ -1781,28 +1840,39 @@ async function telaMovimentacao(){
   alert(`Movimentação ${codigo} registrada com ${itensMov.length} item(ns).`);await telaMovimentacao();
  }catch(err){el('msgMov').textContent=erro(err);el('msgMov').className='message danger'}finally{b.disabled=false}};
 }
-async function telaInventarios(){
- const inv=(await buscarDocs('inventarios')).filter(x=>dentroPeriodoGlobal(x,'estoque'));
- el('areaEstoque').innerHTML=`<div class="panel"><div class="panel-head"><h3>Inventários semanais</h3><button class="primary" id="novoInv">Abrir inventário</button></div><p class="muted">Registre a contagem física por local. O encerramento compara contagem e saldo do sistema e registra ajuste com justificativa.</p><div class="table-wrap"><table><thead><tr><th>Local</th><th>Data</th><th>Status</th><th>Responsável</th><th>Ação</th></tr></thead><tbody>${inv.length?inv.map(x=>`<tr><td>${escapar(estoqueLocais.find(l=>l.id===x.localId)?.nome||'—')}</td><td>${escapar(x.data||'')}</td><td>${escapar(x.status||'Aberto')}</td><td>${escapar(x.responsavelEmail||'')}</td><td><button class="secondary" data-contar="${x.id}">Contar / consultar</button></td></tr>`).join(''):'<tr><td colspan="5" class="empty">Nenhum inventário cadastrado.</td></tr>'}</tbody></table></div></div><div id="areaContagem"></div>`;
- el('novoInv').onclick=async()=>{const localId=prompt('Informe o ID do local para abrir inventário:\n'+estoqueLocais.map(l=>l.nome+' = '+l.id).join('\n'));if(!localId)return;if(!estoqueLocais.some(l=>l.id===localId))return alert('ID de local não encontrado.');try{await addDoc(colecao('inventarios'),{localId,data:new Date().toISOString().slice(0,10),status:'ABERTO',responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});await mostrarEstoque()}catch(e){alert(erro(e))}};
+let inventariosCursorStack=[],inventariosPagina=0,inventariosPaginaDocs=[],inventariosPaginaCache=[],inventariosTemProximaPorPagina=[];
+async function renderPaginaInventarios(){
+ const area=el('areaEstoque');if(!area)return;area.innerHTML='<div class="panel muted">Carregando até 5 inventários...</div>';
+ try{if(inventariosPaginaCache[inventariosPagina])inventariosPaginaDocs=inventariosPaginaCache[inventariosPagina];else{inventariosPaginaDocs=await buscarPaginaCriadoEm('inventarios',inventariosPagina,inventariosCursorStack);inventariosPaginaCache[inventariosPagina]=inventariosPaginaDocs;if(inventariosPagina>0&&!inventariosPaginaDocs.length){inventariosTemProximaPorPagina[inventariosPagina-1]=false;inventariosPagina--;inventariosPaginaDocs=inventariosPaginaCache[inventariosPagina]||[];}else inventariosTemProximaPorPagina[inventariosPagina]=inventariosPaginaDocs.length===FIRESTORE_PAGE_SIZE;}
+ const inv=inventariosPaginaDocs;
+ area.innerHTML=`<div class="panel"><div class="panel-head"><h3>Inventários semanais</h3><button class="primary" id="novoInv">Abrir inventário</button></div><p class="muted">Registre a contagem física por local. O encerramento compara contagem e saldo do sistema e registra ajuste com justificativa.</p><div class="table-wrap"><table><thead><tr><th>Local</th><th>Data</th><th>Status</th><th>Responsável</th><th>Ação</th></tr></thead><tbody>${inv.length?inv.map(x=>`<tr><td>${escapar(estoqueLocais.find(l=>l.id===x.localId)?.nome||'—')}</td><td>${escapar(x.data||'')}</td><td>${escapar(x.status||'Aberto')}</td><td>${escapar(x.responsavelEmail||'')}</td><td><button class="secondary" data-contar="${escapar(x.id)}">Contar / consultar</button></td></tr>`).join(''):'<tr><td colspan="5" class="empty">Nenhum inventário encontrado nesta página/período.</td></tr>'}</tbody></table></div><div class="toolbar" style="justify-content:flex-end;margin-top:12px"><button type="button" class="secondary" id="invAnterior" ${inventariosPagina===0?'disabled':''}>Anterior</button><span class="muted">Página ${inventariosPagina+1}</span><button type="button" class="secondary" id="invProxima" ${inventariosTemProximaPorPagina[inventariosPagina]===false||inv.length<FIRESTORE_PAGE_SIZE?'disabled':''}>Próxima</button></div><small class="muted">No máximo 5 documentos consultados por página. A ordenação usa criadoEm.</small></div><div id="areaContagem"></div>`;
+ el('novoInv').onclick=async()=>{const localId=prompt('Informe o ID do local para abrir inventário:\n'+estoqueLocais.map(l=>l.nome+' = '+l.id).join('\n'));if(!localId)return;if(!estoqueLocais.some(l=>l.id===localId))return alert('ID de local não encontrado.');try{await addDoc(colecao('inventarios'),{localId,data:new Date().toISOString().slice(0,10),status:'ABERTO',responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});inventariosCursorStack=[];inventariosPagina=0;await renderPaginaInventarios()}catch(e){alert(erro(e))}};
  document.querySelectorAll('[data-contar]').forEach(b=>b.onclick=()=>abrirContagem(b.dataset.contar));
+ el('invAnterior')?.addEventListener('click',async()=>{if(inventariosPagina>0){inventariosPagina--;await renderPaginaInventarios()}});
+ el('invProxima')?.addEventListener('click',async()=>{if(inv.length===FIRESTORE_PAGE_SIZE&&inventariosTemProximaPorPagina[inventariosPagina]!==false){inventariosPagina++;await renderPaginaInventarios()}});
+ }catch(e){area.innerHTML=`<div class="panel danger">Falha ao carregar inventários: ${escapar(erro(e))}</div>`}
 }
+async function telaInventarios(){inventariosCursorStack=[];inventariosPagina=0;inventariosPaginaDocs=[];inventariosPaginaCache=[];inventariosTemProximaPorPagina=[];await renderPaginaInventarios()}
 async function abrirContagem(inventarioId){
- const invSnap=await getDoc(doc(db,'inventarios',inventarioId));if(!invSnap.exists())return;const inv=invSnap.data();const local=estoqueLocais.find(l=>l.id===inv.localId);const saldos=(await buscarDocs('estoque_saldos')).filter(x=>x.localId===inv.localId&&Number(x.quantidade||0)!==0);
+ const invSnap=await getDoc(doc(db,'inventarios',inventarioId));if(!invSnap.exists())return;const inv=invSnap.data();const local=estoqueLocais.find(l=>l.id===inv.localId);const saldosSnap=await getDocs(query(colecao('estoque_saldos'),where('localId','==',inv.localId)));const saldos=saldosSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>Number(x.quantidade||0)!==0);
  const area=el('areaContagem');area.innerHTML=`<div class="panel"><h3>Contagem física — ${escapar(local?.nome||'Local')}</h3><form id="formContagem"><div class="table-wrap"><table><thead><tr><th>Item</th><th>Saldo sistema</th><th>Contagem física</th><th>Justificativa de divergência</th></tr></thead><tbody>${saldos.map(x=>`<tr><td>${escapar(x.itemNome)}</td><td>${Number(x.quantidade||0)}</td><td><input type="number" min="0" step="any" name="q_${x.itemId}" required value="${Number(x.quantidade||0)}" style="min-width:100px"></td><td><input name="j_${x.itemId}" placeholder="Motivo se houver diferença"></td></tr>`).join('')}</tbody></table></div><div class="actions"><button class="primary">Salvar contagem e ajustar diferenças</button></div><p class="muted">O ajuste gera movimentação rastreável. Faça a contagem física antes de salvar.</p></form></div>`;
  el('formContagem').onsubmit=async e=>{e.preventDefault();if(inv.status==='FECHADO')return alert('Inventário já encerrado.');const fd=new FormData(e.currentTarget);try{for(const x of saldos){const contado=Number(fd.get('q_'+x.itemId));const diferenca=contado-Number(x.quantidade||0);const justificativa=String(fd.get('j_'+x.itemId)||'').trim();if(diferenca!==0&&!justificativa)throw new Error('Justifique todas as divergências antes de encerrar.');const saldoRef=doc(db,'estoque_saldos',inv.localId+'_'+x.itemId);const movRef=doc(colecao('estoque_movimentacoes'));await runTransaction(db,async tx=>{const atual=await tx.get(saldoRef);if(!atual.exists())throw new Error('Saldo do item não encontrado.');tx.update(saldoRef,{quantidade:contado,atualizadoEm:serverTimestamp()});tx.set(movRef,{tipo:'AJUSTE_INVENTARIO',inventarioId,itemId:x.itemId,itemNome:x.itemNome,quantidade:Math.abs(diferenca),diferenca,localId:inv.localId,localNome:local?.nome||'',motivo:justificativa||'Contagem sem divergência',responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});});await addDoc(colecao('inventario_itens'),{inventarioId,itemId:x.itemId,itemNome:x.itemNome,saldoSistema:Number(x.quantidade||0),quantidadeContada:contado,diferenca,justificativa,conferidoPor:usuario.uid,conferidoPorEmail:usuario.email,conferidoEm:serverTimestamp()});}await updateDoc(doc(db,'inventarios',inventarioId),{status:'FECHADO',fechadoEm:serverTimestamp(),fechadoPor:usuario.uid,fechadoPorEmail:usuario.email});alert('Inventário encerrado e ajustes registrados.');await mostrarEstoque()}catch(err){alert(erro(err))}};
 }
 async function telaRelatorios(){
- const [saldosRaw,movsRaw,ivsRaw]=await Promise.all([buscarDocs('estoque_saldos'),buscarDocs('estoque_movimentacoes'),buscarDocs('inventarios')]);const saldos=saldosRaw.filter(x=>dentroPeriodoGlobal(x,'estoque')),movs=movsRaw.filter(x=>dentroPeriodoGlobal(x,'estoque')),ivs=ivsRaw.filter(x=>dentroPeriodoGlobal(x,'estoque'));
- el('areaEstoque').innerHTML=`<div class="grid"><div class="card"><span class="muted">Itens com saldo</span><div class="number">${saldos.filter(x=>Number(x.quantidade)>0).length}</div></div><div class="card"><span class="muted">Movimentações</span><div class="number">${movs.length}</div></div><div class="card"><span class="muted">Inventários</span><div class="number">${ivs.length}</div></div><div class="card"><span class="muted">Locais ativos</span><div class="number">${estoqueLocais.filter(x=>x.ativo!==false).length}</div></div></div><div class="panel"><h3>Exportação de posição de estoque</h3><button class="primary" id="exportarSaldo">Baixar CSV de saldos</button> <button class="secondary" id="exportarMov">Baixar CSV de movimentações</button></div>`;
- el('exportarSaldo').onclick=()=>baixarCSV('estoque_saldos.csv',saldos);el('exportarMov').onclick=()=>baixarCSV('estoque_movimentacoes.csv',movs);
+ const saldos=await buscarDocs('estoque_saldos');
+ let movTotal='—',invTotal='—';
+ try{const todos=periodoGlobal==='todos';const faixa=intervaloPeriodoGlobal();[movTotal,invTotal]=await Promise.all([contarDocsEntreDatasCriacao('estoque_movimentacoes',faixa.inicio,faixa.fim,todos),contarDocsEntreDatasCriacao('inventarios',faixa.inicio,faixa.fim,todos)]);}catch(e){console.warn('Contagem agregada dos relatórios indisponível:',e);movTotal='—';invTotal='—';}
+ el('areaEstoque').innerHTML=`<div class="grid"><div class="card"><span class="muted">Itens com saldo</span><div class="number">${saldos.filter(x=>Number(x.quantidade)>0).length}</div></div><div class="card"><span class="muted">Movimentações no período</span><div class="number">${movTotal}</div></div><div class="card"><span class="muted">Inventários no período</span><div class="number">${invTotal}</div></div><div class="card"><span class="muted">Locais ativos</span><div class="number">${estoqueLocais.filter(x=>x.ativo!==false).length}</div></div></div><div class="panel"><h3>Exportação sob demanda</h3><p class="muted">Os históricos completos só serão consultados quando você solicitar a exportação. Isso evita carregar milhares de registros apenas para abrir o relatório.</p><button class="primary" id="exportarSaldo">Baixar CSV de saldos</button> <button class="secondary" id="exportarMov">Baixar CSV de movimentações</button> <button class="secondary" id="exportarInv">Baixar CSV de inventários</button><div id="statusExportRel" class="message"></div></div>`;
+ el('exportarSaldo').onclick=()=>baixarCSV('estoque_saldos.csv',saldos);
+ el('exportarMov').onclick=async()=>{const b=el('exportarMov'),msg=el('statusExportRel');b.disabled=true;msg.textContent='Consultando movimentações para exportação...';try{const docs=periodoGlobal==='todos'?await buscarDocs('estoque_movimentacoes'):await buscarDocsEntreDatasCriacao('estoque_movimentacoes',intervaloPeriodoGlobal().inicio,intervaloPeriodoGlobal().fim);baixarCSV('estoque_movimentacoes.csv',docs);msg.textContent=`Exportação concluída: ${docs.length} movimentações.`}catch(e){msg.textContent=erro(e)}finally{b.disabled=false}};
+ el('exportarInv').onclick=async()=>{const b=el('exportarInv'),msg=el('statusExportRel');b.disabled=true;msg.textContent='Consultando inventários para exportação...';try{const docs=periodoGlobal==='todos'?await buscarDocs('inventarios'):await buscarDocsEntreDatasCriacao('inventarios',intervaloPeriodoGlobal().inicio,intervaloPeriodoGlobal().fim);baixarCSV('inventarios.csv',docs);msg.textContent=`Exportação concluída: ${docs.length} inventários.`}catch(e){msg.textContent=erro(e)}finally{b.disabled=false}};
 }
 function baixarCSV(nome,linhas){if(!linhas.length)return alert('Não há dados para exportar.');const chaves=[...new Set(linhas.flatMap(x=>Object.keys(x)))];const csv=[chaves.join(';'),...linhas.map(x=>chaves.map(k=>'"'+String(x[k]??'').replace(/"/g,'""')+'"').join(';'))].join('\r\n');const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=nome;a.click();URL.revokeObjectURL(url)}
 
 </script>
 <script>
 (function(){
- const PAGE_SIZE=10;const tracked=new WeakMap();const navs=new WeakMap();
+ const PAGE_SIZE=5;const tracked=new WeakMap();const navs=new WeakMap();
  function paginateTable(table){
   if(!table||table.closest('.pagination-host'))return;
   const tbody=table.tBodies?.[0];if(!tbody)return;
