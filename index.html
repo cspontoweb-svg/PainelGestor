@@ -1268,17 +1268,68 @@ function prefixoCategoriaItem(categoria,nome=""){return prefixoItemCadastro({cat
 function numeroCodigoItem(codigo){const m=String(codigo||"").match(/(\d+)$/);return m?Number(m[1]):Number.MAX_SAFE_INTEGER;}
 function gerarCodigoItem(categoria,nome=""){if(!categoria)return "";const prefixo=prefixoCategoriaItem(categoria,nome);let maior=0;itens.forEach(x=>{const p=prefixoItemCadastro(x);const m=String(x.codigo||"").trim().toUpperCase().match(new RegExp(`^${prefixo}[-_ ]?(\\d+)$`));if(p===prefixo&&m)maior=Math.max(maior,Number(m[1]));});let proximo=maior+1,codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;while(itens.some(x=>normalizar(x.codigo)===normalizar(codigo))){proximo++;codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;}return codigo;}
 async function reorganizarCodigosCatalogo(){
- if(!admin())return alert("Somente ADMIN_MASTER pode reorganizar a codificação do catálogo.");
- const elegiveis=itens.filter(x=>normalizar(x.tipo)==="item"||normalizar(x.tipo)==="produto");if(!elegiveis.length)return alert("Não há itens para organizar.");
- const grupos={EPI:[],FER:[],OUTROS:{}};for(const item of elegiveis){const p=prefixoItemCadastro(item);if(p==="EPI")grupos.EPI.push(item);else if(p==="FER")grupos.FER.push(item);else{const prefixo=prefixoCategoriaItemOriginal(item.categoria);(grupos.OUTROS[prefixo]??=[]).push(item);}}
- const plano=[];for(const grupo of ["EPI","FER"]){grupos[grupo].sort((a,b)=>String(a.nome||"").localeCompare(String(b.nome||""),"pt-BR"));let n=1;for(const item of grupos[grupo])plano.push({item,prefixo:grupo,codigo:`${grupo}-${String(n++).padStart(3,"0")}`,categoria:grupo==="EPI"?"EPI":"Ferramentas"});}
- for(const prefixo of Object.keys(grupos.OUTROS).sort()){const lista=grupos.OUTROS[prefixo].sort((a,b)=>String(a.nome||"").localeCompare(String(b.nome||""),"pt-BR"));let n=1;for(const item of lista)plano.push({item,prefixo,codigo:`${prefixo}-${String(n++).padStart(3,"0")}`,categoria:item.categoria});}
- const totalOutros=Object.values(grupos.OUTROS).reduce((n,a)=>n+a.length,0);
- const alterados=plano.filter(x=>String(x.item.codigo||"").toUpperCase()!==x.codigo||String(x.item.categoria||"")!==String(x.categoria||""));
- if(!alterados.length){alert("A codificação já está organizada. A lista foi ordenada por grupo e sequência numérica.");await carregarCadastros();mostrarItens();return;}
- const resumo=`Serão corrigidos ${alterados.length} cadastro(s), mantendo os IDs dos documentos.\n\nEPI: ${grupos.EPI.length} itens (EPI-001 em diante)\nFerramentas: ${grupos.FER.length} itens (FER-001 em diante)\nOutros grupos: ${totalOutros} itens, com sequências independentes por prefixo.\n\nOs códigos antigos serão substituídos no Cadastro Geral. Requisições e documentos históricos já emitidos não serão alterados. Deseja continuar?`;
- if(!confirm(resumo))return;
- try{for(let i=0;i<alterados.length;i+=400){const lote=writeBatch(db);for(const x of alterados.slice(i,i+400)){lote.update(doc(db,"cadastros",x.item.id),{codigo:x.codigo,categoria:x.categoria,prefixo:x.prefixo,grupo:x.prefixo,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid,origemReorganizacaoCodigo:"PADRONIZACAO_EPI_FER_2026"});}await lote.commit();}await carregarCadastros();await mostrarCadastros();alert(`Codificação reorganizada: ${grupos.EPI.length} EPI, ${grupos.FER.length} ferramentas e ${totalOutros} itens dos demais grupos. IDs preservados.`);}catch(e){alert("Falha ao reorganizar códigos: "+erro(e));}
+ if(!admin())return alert("Somente ADMIN_MASTER pode reorganizar a codificação do catálogo e do estoque.");
+ const botao=el('reorganizarCodigos');if(botao)botao.disabled=true;
+ try{
+  // A migração lê diretamente as duas coleções. A tela de catálogo não é usada como fonte,
+  // pois ela pode conter somente registros ativos e não representa os saldos importados.
+  const [cadSnap,saldoSnap]=await Promise.all([getDocs(collection(db,'cadastros')),getDocs(collection(db,'estoque_saldos'))]);
+  const cadastros=cadSnap.docs.map(d=>({id:d.id,...d.data()}));
+  const saldos=saldoSnap.docs.map(d=>({id:d.id,...d.data()}));
+  const porId=new Map(cadastros.map(x=>[x.id,x]));
+  const porCodigo=new Map(cadastros.filter(x=>x.codigo).map(x=>[normalizar(x.codigo),x]));
+  const candidatos=new Map();
+  // Itens do cadastro, inclusive inativos ou importados com variações no campo tipo.
+  for(const c of cadastros){
+   const nome=String(c.nome||c.itemNome||c.descricao||'').trim();
+   const tipo=normalizar(c.tipo||c.tipoRegistro||'');
+   const pareceItem=!!nome&&(tipo.includes('item')||tipo.includes('produto')||tipo.includes('material')||/^(MAT|EPI|FER)[-_ ]?\d+$/i.test(String(c.codigo||''))||c.origemCadastro==='IMPORTACAO_EM_MASSA');
+   if(pareceItem){const p=prefixoItemCadastro({...c,nome});if(['EPI','FER'].includes(p))candidatos.set(c.id,{...c,nome,prefixo:p});}
+  }
+  // Inclui os itens que existem nos saldos importados e garante vínculo pelo itemId.
+  for(const saldo of saldos){
+   const cad=porId.get(saldo.itemId)||porCodigo.get(normalizar(saldo.itemCodigo||''));
+   const nome=String(cad?.nome||saldo.itemNome||saldo.nome||'').trim();if(!nome)continue;
+   const p=prefixoItemCadastro({...cad,nome,descricao:cad?.descricao||saldo.itemNome||'',categoria:cad?.categoria||saldo.categoria||'',grupo:cad?.grupo||saldo.grupo||''});
+   if(!['EPI','FER'].includes(p))continue;
+   if(cad)candidatos.set(cad.id,{...cad,nome,prefixo:p});
+   else candidatos.set('SALDO:'+saldo.itemId,{id:saldo.itemId||saldo.id,nome,prefixo:p,codigo:saldo.itemCodigo||'',somenteSaldo:true});
+  }
+  const grupos={EPI:[],FER:[]};for(const x of candidatos.values())grupos[x.prefixo].push(x);
+  const plano=[];const mapaPorId=new Map();
+  for(const grupo of ['EPI','FER']){
+   grupos[grupo].sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')||String(a.id).localeCompare(String(b.id)));
+   let n=1;for(const item of grupos[grupo]){const codigo=`${grupo}-${String(n++).padStart(3,'0')}`;plano.push({item,grupo,codigo});if(!item.somenteSaldo)mapaPorId.set(item.id,{codigo,grupo,nome:item.nome});}
+  }
+  const atualizacoes=[];
+  for(const x of plano){
+   if(!x.item.somenteSaldo){const c=x.item;if(String(c.codigo||'').toUpperCase()!==x.codigo||String(c.categoria||'')!==(x.grupo==='EPI'?'EPI':'Ferramentas')||String(c.prefixo||'')!==x.grupo||String(c.grupo||'')!==x.grupo)atualizacoes.push({tipo:'cadastro',id:c.id,codigo:x.codigo,grupo:x.grupo,nome:x.item.nome});}
+  }
+  let saldosAlterados=0;
+  const writes=[];
+  for(const saldo of saldos){
+   const cad=porId.get(saldo.itemId)||porCodigo.get(normalizar(saldo.itemCodigo||''));
+   const m=cad?mapaPorId.get(cad.id):null;
+   const nome=String(cad?.nome||saldo.itemNome||saldo.nome||'').trim();
+   const grupo=m?.grupo||prefixoItemCadastro({...saldo,nome});
+   if(!['EPI','FER'].includes(grupo))continue;
+   const codigo=m?.codigo||plano.find(x=>x.item.somenteSaldo&&x.item.id===(saldo.itemId||saldo.id))?.codigo;
+   if(!codigo)continue;
+   if(String(saldo.itemCodigo||'').toUpperCase()!==codigo||String(saldo.categoria||'')!==(grupo==='EPI'?'EPI':'Ferramentas')||String(saldo.prefixo||'')!==grupo){writes.push({tipo:'saldo',id:saldo.id,codigo,grupo,nome});saldosAlterados++;}
+  }
+  const total=candidatos.size; if(!total){alert('Nenhum item EPI ou ferramenta foi encontrado nas coleções cadastros e estoque_saldos. Nenhum dado foi alterado.');return;}
+  if(!atualizacoes.length&&!writes.length){alert(`Verificação concluída: ${grupos.EPI.length} EPI e ${grupos.FER.length} ferramentas já estão padronizados no cadastro e nos saldos.`);await carregarCadastros();await mostrarCadastros();return;}
+  const resumo=`MIGRAÇÃO DIRETA NO FIRESTORE\n\nItens identificados: ${total}\nEPI: ${grupos.EPI.length}\nFerramentas: ${grupos.FER.length}\n\nCadastros que serão atualizados: ${atualizacoes.length}\nSaldos de estoque que serão atualizados: ${saldosAlterados}\n\nOs códigos MAT serão substituídos por EPI/FER nos cadastros e nos saldos vinculados. Quantidades, locais, movimentações e IDs serão preservados. Documentos históricos de compras/requisições não serão alterados.\n\nConfirma a gravação?`;
+  if(!confirm(resumo))return;
+  const operacoes=[...atualizacoes,...writes];
+  for(let i=0;i<operacoes.length;i+=400){const lote=writeBatch(db);for(const x of operacoes.slice(i,i+400)){
+   if(x.tipo==='cadastro')lote.update(doc(db,'cadastros',x.id),{codigo:x.codigo,categoria:x.grupo==='EPI'?'EPI':'Ferramentas',prefixo:x.grupo,grupo:x.grupo,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid,origemReorganizacaoCodigo:'MIGRACAO_CATALOGO_E_ESTOQUE'});
+   else lote.update(doc(db,'estoque_saldos',x.id),{itemCodigo:x.codigo,categoria:x.grupo==='EPI'?'EPI':'Ferramentas',prefixo:x.grupo,grupo:x.grupo,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid,origemReorganizacaoCodigo:'MIGRACAO_CATALOGO_E_ESTOQUE'});
+  }await lote.commit();}
+  await carregarCadastros();await mostrarEstoque();
+  alert(`MIGRAÇÃO CONCLUÍDA NO FIRESTORE\n\nEPI identificados: ${grupos.EPI.length}\nFerramentas identificadas: ${grupos.FER.length}\nCadastros atualizados: ${atualizacoes.length}\nSaldos atualizados: ${saldosAlterados}\n\nConfira os códigos no Almoxarifado Central.`);
+ }catch(e){alert('Falha na migração dos dados: '+erro(e));}
+ finally{if(botao)botao.disabled=false;}
 }
 function abrirFormularioItem(){const p=el("painelItem");el("formItem").reset();el("formItem").elements.codigo.value="";el("mensagemItem").textContent="";el("mensagemItem").className="message";p.classList.remove("hidden");p.scrollIntoView({behavior:"smooth",block:"start"});el("formItem").elements.categoria.focus();}
 async function salvarItem(e){
