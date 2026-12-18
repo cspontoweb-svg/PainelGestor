@@ -309,10 +309,13 @@ function normalizar(v){
 function admin(){return perfil?.perfil==="ADMIN_MASTER"}
 function temAcesso(id){
  if(id==="usuarios") return admin();
- if(id==="estoque") return admin() || (Array.isArray(perfil?.modulos) && ["estoque","estoque_leitura","estoque_movimentar","estoque_configurar","ferramentas","recebimentos","gestao"].some(x=>perfil.modulos.includes(x)));
+ if(id==="estoque") return admin() || (Array.isArray(perfil?.modulos) && ["estoque","estoque_leitura","estoque_movimentar","estoque_configurar","estoque_transferir_solicitar","estoque_transferir_aprovar","estoque_transferir_consultar","ferramentas","recebimentos","gestao"].some(x=>perfil.modulos.includes(x)));
  return admin()||(Array.isArray(perfil?.modulos)&&perfil.modulos.includes(id));
 }
 function podeMovimentarEstoque(){return admin()||["estoque_movimentar","estoque"].some(x=>perfil?.modulos?.includes(x));}
+function podeSolicitarTransferencia(){return admin()||perfil?.modulos?.includes("estoque_transferir_solicitar");}
+function podeAprovarTransferencia(){return admin()||perfil?.modulos?.includes("estoque_transferir_aprovar");}
+function podeConsultarTransferencia(){return admin()||perfil?.modulos?.includes("estoque_transferir_consultar")||podeSolicitarTransferencia()||podeAprovarTransferencia();}
 function podeConfigurarEstoque(){return admin()||perfil?.modulos?.includes("estoque_configurar");}
 function podeConsultarEstoque(){return temAcesso("estoque");}
 function erro(e){
@@ -421,6 +424,9 @@ const modulosConfiguraveis=[
  {id:"estoque_leitura",nome:"Almoxarifado — consultar saldos e histórico"},
  {id:"estoque_movimentar",nome:"Almoxarifado — registrar movimentações"},
  {id:"estoque_configurar",nome:"Almoxarifado — configurar locais e tipos (ADMIN)"},
+ {id:"estoque_transferir_solicitar",nome:"Almoxarifado — solicitar transferências"},
+ {id:"estoque_transferir_aprovar",nome:"Almoxarifado — aprovar / rejeitar transferências"},
+ {id:"estoque_transferir_consultar",nome:"Almoxarifado — consultar solicitações"},
  {id:"ferramentas",nome:"Ferramentas"},
  {id:"aprovacoes",nome:"Aprovações"}
 ];
@@ -428,7 +434,7 @@ const modulosConfiguraveis=[
 const perfisPadrao=[
  {id:"RESPONSAVEL",nome:"RESPONSAVEL",modulos:["requisicoes","cadastros","recebimentos"]},
  {id:"SOLICITANTE",nome:"SOLICITANTE",modulos:["requisicoes"]},
- {id:"ALMOXARIFE",nome:"ALMOXARIFE",modulos:["estoque_leitura","estoque_movimentar","ferramentas"]},
+ {id:"ALMOXARIFE",nome:"ALMOXARIFE",modulos:["estoque_leitura","estoque_movimentar","estoque_transferir_solicitar","estoque_transferir_aprovar","estoque_transferir_consultar","ferramentas"]},
  {id:"APROVADOR",nome:"APROVADOR",modulos:["requisicoes","aprovacoes"]}
 ];
 
@@ -1776,8 +1782,8 @@ async function carregarTiposMovimentacao(){
  tiposMovimentacaoTodos=[...tiposMovimentacaoPadrao.map(t=>({...t,...(docs.find(x=>x.id===t.id)||{})})),...docs.filter(x=>!tiposMovimentacaoPadrao.some(t=>t.id===x.id))];
  tiposMovimentacaoEstoque=tiposMovimentacaoTodos.filter(x=>x.ativo!==false);
 }
-function opcoesTipoMovimentacao(selecionado=''){
- return tiposMovimentacaoEstoque.map(t=>`<option value="${escapar(t.id)}" ${selecionado===t.id?'selected':''}>${escapar(t.nome)}</option>`).join('');
+function opcoesTipoMovimentacao(selecionado='',permitirTransferencia=true){
+ return tiposMovimentacaoEstoque.filter(t=>permitirTransferencia||t.efeito!=='TRANSFERENCIA').map(t=>`<option value="${escapar(t.id)}" ${selecionado===t.id?'selected':''}>${escapar(t.nome)}</option>`).join('');
 }
 function telaLocais(){
  const locais=estoqueLocais;
@@ -1817,20 +1823,65 @@ function renderHistoricoMovimentacoes(){
  el('movAnterior')?.addEventListener('click',async()=>{if(movimentacoesPagina>0){movimentacoesPagina--;await carregarPaginaHistoricoMov()}});
  el('movProxima')?.addEventListener('click',async()=>{if(movs.length===FIRESTORE_PAGE_SIZE&&movimentacoesTemProximaPorPagina[movimentacoesPagina]!==false){movimentacoesPagina++;await carregarPaginaHistoricoMov()}});
 }
+let solicitTransferPagina=0,solicitTransferCursorStack=[],solicitTransferCache=[],solicitTransferTemProxima=[];
+async function renderSolicitacoesTransferencia(reset=false){
+ const area=el('listaSolicTransfer');if(!area)return;
+ if(reset){solicitTransferPagina=0;solicitTransferCursorStack=[];solicitTransferCache=[];solicitTransferTemProxima=[];}
+ area.innerHTML='<p class="muted">Consultando até 5 solicitações...</p>';
+ try{
+  let docs=solicitTransferCache[solicitTransferPagina];
+  if(!docs){docs=await buscarPaginaCriadoEm('solicitacoes_transferencia',solicitTransferPagina,solicitTransferCursorStack);solicitTransferCache[solicitTransferPagina]=docs;if(solicitTransferPagina>0&&!docs.length){solicitTransferTemProxima[solicitTransferPagina-1]=false;solicitTransferPagina--;docs=solicitTransferCache[solicitTransferPagina]||[];}else solicitTransferTemProxima[solicitTransferPagina]=docs.length===FIRESTORE_PAGE_SIZE;}
+  if(!docs.length){area.innerHTML='<p class="muted">Nenhuma solicitação nesta página/período.</p>';return;}
+  area.innerHTML=`<div class="table-wrap"><table><thead><tr><th>Código</th><th>Origem → destino</th><th>Itens</th><th>Solicitante</th><th>Status</th><th>Decisão / ação</th></tr></thead><tbody>${docs.map(x=>`<tr><td>${escapar(x.codigo||x.id)}</td><td>${escapar(x.origemNome||'')} → ${escapar(x.destinoNome||'')}</td><td>${(x.itens||[]).map(i=>`${escapar(i.itemCodigo||'')} ${escapar(i.itemNome||'')} × ${Number(i.quantidade||0)}`).join('<br>')}</td><td>${escapar(x.solicitanteNome||x.solicitanteEmail||'')}</td><td><strong>${escapar(x.status||'PENDENTE')}</strong>${x.aprovacao?.justificativa?`<br><small>${escapar(x.aprovacao.justificativa)}</small>`:''}</td><td>${x.status==='PENDENTE'&&podeAprovarTransferencia()?`<button class="primary" data-aprovar-trf="${escapar(x.id)}">Aprovar</button> <button class="secondary" data-rejeitar-trf="${escapar(x.id)}">Rejeitar</button>`:'—'}</td></tr>`).join('')}</tbody></table></div><div class="toolbar" style="justify-content:flex-end;margin-top:10px"><button type="button" class="secondary" id="solicTransferAnterior" ${solicitTransferPagina===0?'disabled':''}>Anterior</button><span class="muted">Página ${solicitTransferPagina+1}</span><button type="button" class="secondary" id="solicTransferProxima" ${docs.length<FIRESTORE_PAGE_SIZE||solicitTransferTemProxima[solicitTransferPagina]===false?'disabled':''}>Próxima</button></div><small class="muted">No máximo 5 solicitações consultadas por página.</small>`;
+  area.querySelectorAll('[data-aprovar-trf]').forEach(b=>b.onclick=()=>decidirSolicitacaoTransferencia(b.dataset.aprovarTrf,'APROVADA'));
+  area.querySelectorAll('[data-rejeitar-trf]').forEach(b=>b.onclick=()=>decidirSolicitacaoTransferencia(b.dataset.rejeitarTrf,'REJEITADA'));
+  el('solicTransferAnterior')?.addEventListener('click',async()=>{if(solicitTransferPagina>0){solicitTransferPagina--;await renderSolicitacoesTransferencia()}});
+  el('solicTransferProxima')?.addEventListener('click',async()=>{if(docs.length===FIRESTORE_PAGE_SIZE&&solicitTransferTemProxima[solicitTransferPagina]!==false){solicitTransferPagina++;await renderSolicitacoesTransferencia()}});
+ }catch(e){area.innerHTML=`<p class="danger">Falha ao consultar solicitações: ${escapar(erro(e))}</p>`;}
+}
+async function decidirSolicitacaoTransferencia(id,decisao){
+ if(!podeAprovarTransferencia())return alert('Seu perfil não possui autorização para decidir transferências.');
+ const justificativa=prompt(decisao==='APROVADA'?'Justificativa / observação da aprovação:':'Informe o motivo da rejeição:');
+ if(justificativa===null)return;if(decisao==='REJEITADA'&&justificativa.trim().length<5)return alert('Informe o motivo da rejeição (mínimo 5 caracteres).');
+ const reqRef=doc(db,'solicitacoes_transferencia',id);
+ try{
+  if(decisao==='REJEITADA'){
+   await runTransaction(db,async tx=>{const snap=await tx.get(reqRef);if(!snap.exists())throw new Error('Solicitação não encontrada.');const r=snap.data();if(r.status!=='PENDENTE')throw new Error('Esta solicitação já foi decidida.');tx.update(reqRef,{status:'REJEITADA',aprovacao:{decisao:'REJEITADA',aprovadorUid:usuario.uid,aprovadorEmail:usuario.email,aprovadorNome:perfil?.nome||usuario.displayName||usuario.email,justificativa:justificativa.trim(),decididoEm:serverTimestamp()}})});
+  }else{
+   const snap=await getDoc(reqRef);if(!snap.exists())throw new Error('Solicitação não encontrada.');const dados=snap.data();if(dados.status!=='PENDENTE')throw new Error('Esta solicitação já foi decidida.');
+   const itens=dados.itens||[];if(!itens.length||itens.length>200)throw new Error('A solicitação não contém uma lista válida de itens.');
+   const movRef=doc(colecao('estoque_movimentacoes'));const agora=new Date();const codigoMov=`MOV-${agora.getFullYear()}-${movRef.id.slice(0,8).toUpperCase()}`;
+   await runTransaction(db,async tx=>{
+    const reqSnap=await tx.get(reqRef);if(!reqSnap.exists())throw new Error('Solicitação não encontrada.');const r=reqSnap.data();if(r.status!=='PENDENTE')throw new Error('Esta solicitação já foi decidida por outro usuário.');
+    const refs=itens.map(it=>({it,origem:doc(db,'estoque_saldos',r.origemId+'_'+it.itemId),destino:doc(db,'estoque_saldos',r.destinoId+'_'+it.itemId)}));const saldos=[];
+    for(const ref of refs){const os=await tx.get(ref.origem);const ds=await tx.get(ref.destino);saldos.push({ref,os,ds});}
+    for(const x of saldos){const {ref,os,ds}=x;const atual=os.exists()?Number(os.data().quantidade||0):0;const q=Number(ref.it.quantidade);if(!Number.isFinite(q)||q<=0)throw new Error(`Quantidade inválida para ${ref.it.itemNome}.`);if(atual<q)throw new Error(`Saldo insuficiente para ${ref.it.itemNome} em ${r.origemNome}.`);const dest=ds.exists()?Number(ds.data().quantidade||0):0;tx.set(ref.origem,{localId:r.origemId,localNome:r.origemNome,itemId:ref.it.itemId,itemCodigo:ref.it.itemCodigo||'',itemNome:ref.it.itemNome,unidade:ref.it.unidade||'UN',quantidade:atual-q,atualizadoEm:serverTimestamp(),ultimaTransferenciaId:id},{merge:true});tx.set(ref.destino,{localId:r.destinoId,localNome:r.destinoNome,itemId:ref.it.itemId,itemCodigo:ref.it.itemCodigo||'',itemNome:ref.it.itemNome,unidade:ref.it.unidade||'UN',quantidade:dest+q,atualizadoEm:serverTimestamp(),ultimaTransferenciaId:id},{merge:true});}
+    tx.set(movRef,{codigo:codigoMov,tipo:'TRANSFERENCIA',tipoNome:tiposMovimentacaoPadrao.find(t=>t.id==='TRANSFERENCIA')?.nome||'Transferência entre locais',efeito:'TRANSFERENCIA',itens,quantidadeItens:itens.length,localId:r.origemId,localNome:r.origemNome,destinoId:r.destinoId,destinoNome:r.destinoNome,motivo:r.motivo,solicitacaoId:id,solicitacaoCodigo:r.codigo,responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp(),dataTexto:agora.toLocaleString('pt-BR')});
+    tx.update(reqRef,{status:'APROVADA',aprovacao:{decisao:'APROVADA',aprovadorUid:usuario.uid,aprovadorEmail:usuario.email,aprovadorNome:perfil?.nome||usuario.displayName||usuario.email,justificativa:justificativa.trim(),decididoEm:serverTimestamp()},movimentacaoId:movRef.id,movimentacaoCodigo:codigoMov});
+   });
+  }
+  alert(decisao==='APROVADA'?'Transferência aprovada e saldos atualizados.':'Solicitação rejeitada. Nenhum saldo foi alterado.');await renderSolicitacoesTransferencia(true);await carregarPaginaHistoricoMov();
+ }catch(e){alert(erro(e));}
+}
 async function telaMovimentacao(){
  await carregarTiposMovimentacao();movimentacoesCursorStack=[];movimentacoesPagina=0;movimentacoesPaginaDocs=[];movimentacoesPaginaCache=[];movimentacoesTemProximaPorPagina=[];movimentacoesSelecionadas.clear();
  const podeMov=podeMovimentarEstoque();
- el('areaEstoque').innerHTML=`${podeMov?`<div class="panel"><div class="panel-head"><div><h3>Registrar movimentação</h3><p class="muted">Relacione os itens, marque quais serão concluídos e finalize em um único documento. Limite: 200 itens selecionados.</p></div></div><form id="formMov"><div class="form-grid">
- <div><label>Tipo de movimentação</label><select name="tipo" id="tipoMov" required>${opcoesTipoMovimentacao('ENTRADA_COMPRA')}</select></div>
+ el('areaEstoque').innerHTML=`${(podeMov||podeSolicitarTransferencia())?`<div class="panel"><div class="panel-head"><div><h3>${podeMov?'Registrar movimentação / solicitar transferência':'Solicitar transferência'}</h3><p class="muted">${podeMov?'Transferências ficam pendentes até aprovação.':'Informe os materiais; o saldo só será alterado após aprovação.'} Limite: 200 itens.</p></div></div><form id="formMov"><div class="form-grid">
+ <div><label>Tipo de movimentação</label><select name="tipo" id="tipoMov" required>${(podeMov?opcoesTipoMovimentacao('ENTRADA_COMPRA',podeSolicitarTransferencia()):opcoesTipoMovimentacao('TRANSFERENCIA',true))}</select></div>
  <div><label id="localMovLabel">Local de destino da entrada</label><select name="localId" required><option value="">Selecione</option>${opcoesLocais()}</select></div>
  <div id="destinoWrap" class="hidden"><label>Local de destino da transferência</label><select name="destinoId"><option value="">Selecione</option>${opcoesLocais()}</select></div>
  <div><label>Documento de referência (pedido/recebimento)</label><input name="documentoId" placeholder="Ex.: REC-2026-000001"></div>
  <div class="full"><label>Motivo / observação</label><textarea name="motivo" placeholder="Informe a justificativa ou referência da movimentação"></textarea></div>
  </div><div class="panel" style="margin-top:14px"><div class="panel-head"><h4>Itens da movimentação</h4><button type="button" class="secondary" id="adicionarItemMov">+ Adicionar item</button></div><datalist id="listaItensEstoqueMov">${estoqueItens.map(x=>`<option value="${escapar((x.codigo?x.codigo+' — ':'')+x.nome)}" label="${escapar(x.unidade||'UN')}"></option>`).join('')}</datalist><div class="table-wrap"><table><thead><tr><th>Concluir</th><th style="min-width:260px">Item do catálogo</th><th>Quantidade</th><th>Unidade</th><th>Ação</th></tr></thead><tbody id="itensMov"></tbody></table></div></div><div class="actions"><button class="primary" type="submit">Concluir movimentação</button></div><div id="msgMov" class="message"></div></form></div>`:''}
+ ${podeConsultarTransferencia()?`<div class="panel"><div class="panel-head"><div><h3>Solicitações de transferência</h3><p class="muted">A transferência só altera os saldos depois da aprovação do responsável autorizado pelo almoxarifado.</p></div><button type="button" class="secondary" id="atualizarSolicTransfer">Atualizar</button></div><div id="listaSolicTransfer">Carregando solicitações...</div></div>`:''}
  ${htmlFiltroPeriodoGlobal()}<div id="historicoMovArea"></div>`;
  inserirFiltroPeriodoGlobal();
  await carregarPaginaHistoricoMov();
- if(!podeMov)return;
+ if(podeConsultarTransferencia()){
+  el('atualizarSolicTransfer')?.addEventListener('click',renderSolicitacoesTransferencia);
+  await renderSolicitacoesTransferencia();
+ }
+ if(!podeMov&&!podeSolicitarTransferencia())return;
  let linhas=[];
  function rotuloItem(item){return (item.codigo?item.codigo+' — ':'')+item.nome}
  function desenharItensMov(){const tb=el('itensMov');if(!tb)return;tb.innerHTML=linhas.map((l,i)=>{const item=estoqueItens.find(x=>x.id===l.itemId);return `<tr><td><label style="display:flex;align-items:center;gap:7px;margin:0"><input type="checkbox" data-incluir-mov="${i}" ${l.incluir!==false?'checked':''} style="width:auto"> Incluir</label></td><td><input type="text" data-item-mov="${i}" list="listaItensEstoqueMov" autocomplete="off" required placeholder="Digite código ou descrição" value="${escapar(item?rotuloItem(item):'')}"></td><td><input data-qtd-mov="${i}" type="number" min="0.0001" step="any" value="${l.quantidade||1}" required></td><td><span data-und-mov="${i}">${escapar(item?.unidade||'—')}</span></td><td><button type="button" class="secondary" data-remover-mov="${i}">Remover</button></td></tr>`}).join('');linhas.forEach((l,i)=>{const campo=document.querySelector(`[data-item-mov="${i}"]`);const chk=document.querySelector(`[data-incluir-mov="${i}"]`);if(chk)chk.onchange=()=>l.incluir=chk.checked;campo.onchange=()=>{const valor=campo.value.trim();const it=estoqueItens.find(x=>rotuloItem(x)===valor||x.id===valor||x.codigo===valor||x.nome===valor);if(!it){l.itemId='';document.querySelector(`[data-und-mov="${i}"]`).textContent='Item não selecionado';campo.setCustomValidity('Selecione um item existente do catálogo.')}else{l.itemId=it.id;document.querySelector(`[data-und-mov="${i}"]`).textContent=it.unidade||'UN';campo.setCustomValidity('')}};campo.oninput=()=>{if(!campo.value.trim()){l.itemId='';document.querySelector(`[data-und-mov="${i}"]`).textContent='—'}campo.setCustomValidity('')};document.querySelector(`[data-qtd-mov="${i}"]`).onchange=e=>l.quantidade=Number(e.target.value)});document.querySelectorAll('[data-remover-mov]').forEach(b=>b.onclick=()=>{linhas.splice(Number(b.dataset.removerMov),1);desenharItensMov()})}
@@ -1842,6 +1893,15 @@ async function telaMovimentacao(){
   const itensMov=linhasSelecionadas.map(l=>{const item=estoqueItens.find(x=>x.id===l.itemId),q=Number(l.quantidade);if(!item)throw new Error('Selecione todos os itens pela lista de sugestões.');if(!Number.isFinite(q)||q<=0)throw new Error('Informe quantidades maiores que zero.');return {itemId:item.id,itemCodigo:item.codigo||'',itemNome:item.nome,unidade:item.unidade||'UN',quantidade:q}});
   const ids=itensMov.map(x=>x.itemId);if(new Set(ids).size!==ids.length)throw new Error('Há item repetido. Mantenha uma linha por item e some as quantidades.');
   const local=estoqueLocais.find(x=>x.id===d.localId);if(!local||local.ativo===false)throw new Error('Local inválido ou inativo.');const transf=tipo.efeito==='TRANSFERENCIA';const destino=transf?estoqueLocais.find(x=>x.id===d.destinoId):null;if(transf&&(!destino||destino.ativo===false||destino.id===local.id))throw new Error('Escolha um destino ativo diferente da origem.');
+  if(transf){
+   if(!podeSolicitarTransferencia()&&!admin())throw new Error('Seu perfil não possui autorização para solicitar transferências.');
+   const motivo=String(d.motivo||'').trim();if(motivo.length<5)throw new Error('Informe uma justificativa para a transferência (mínimo 5 caracteres).');
+   const reqRef=doc(colecao('solicitacoes_transferencia'));const agora=new Date();const codigo=`TRF-${agora.getFullYear()}-${reqRef.id.slice(0,8).toUpperCase()}`;
+   await setDoc(reqRef,{codigo,status:'PENDENTE',origemId:local.id,origemNome:local.nome,destinoId:destino.id,destinoNome:destino.nome,itens:itensMov,quantidadeItens:itensMov.length,motivo,solicitanteUid:usuario.uid,solicitanteNome:perfil?.nome||usuario.displayName||usuario.email,solicitanteEmail:usuario.email,criadoEm:serverTimestamp(),criadoEmTexto:agora.toLocaleString('pt-BR')});
+   solicitTransferPagina=0;solicitTransferCursorStack=[];solicitTransferCache=[];solicitTransferTemProxima=[];
+   alert(`Solicitação ${codigo} registrada e encaminhada para aprovação. Nenhum saldo foi alterado.`);await telaMovimentacao();return;
+  }
+  if(!podeMovimentarEstoque())throw new Error('Seu perfil pode solicitar transferências, mas não pode efetivar outros tipos de movimentação.');
   if(tipo.id==='ENTRADA_COMPRA'&&!String(d.documentoId||'').trim())throw new Error('Informe o documento de recebimento/conferência da compra aceita.');
   const refs=itensMov.map(it=>({it,origem:doc(db,'estoque_saldos',local.id+'_'+it.itemId),destino:transf?doc(db,'estoque_saldos',destino.id+'_'+it.itemId):null}));const movRef=doc(colecao('estoque_movimentacoes'));const agora=new Date();const codigo=`MOV-${agora.getFullYear()}-${movRef.id.slice(0,8).toUpperCase()}`;
   await runTransaction(db,async tx=>{const snapshots=[];for(const r of refs){const os=await tx.get(r.origem);const ds=r.destino?await tx.get(r.destino):null;snapshots.push({r,os,ds})}for(const x of snapshots){const {r,os,ds}=x;const atual=os.exists()?Number(os.data().quantidade||0):0;let novo=atual;if(tipo.efeito==='SAIDA'||transf){if(atual<r.it.quantidade)throw new Error(`Saldo insuficiente para ${r.it.itemNome} no local ${local.nome}.`);novo=atual-r.it.quantidade}else novo=atual+r.it.quantidade;tx.set(r.origem,{localId:local.id,localNome:local.nome,itemId:r.it.itemId,itemCodigo:r.it.itemCodigo,itemNome:r.it.itemNome,unidade:r.it.unidade,quantidade:novo,atualizadoEm:serverTimestamp()},{merge:true});if(r.destino){const qd=ds.exists()?Number(ds.data().quantidade||0):0;tx.set(r.destino,{localId:destino.id,localNome:destino.nome,itemId:r.it.itemId,itemCodigo:r.it.itemCodigo,itemNome:r.it.itemNome,unidade:r.it.unidade,quantidade:qd+r.it.quantidade,atualizadoEm:serverTimestamp()},{merge:true})}}tx.set(movRef,{codigo,tipo:tipo.id,tipoNome:tipo.nome,efeito:tipo.efeito,itens:itensMov,quantidadeItens:itensMov.length,localId:local.id,localNome:local.nome,destinoId:destino?.id||null,destinoNome:destino?.nome||null,documentoId:String(d.documentoId||'').trim(),motivo:String(d.motivo||'').trim(),responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp(),dataTexto:agora.toLocaleString('pt-BR')})});
