@@ -1230,14 +1230,18 @@ function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;con
  const todos=el('todosItens');if(todos){todos.checked=itens.length>0&&itens.every(i=>itensSelecionados.has(i.id));todos.onchange=()=>{itens.forEach(i=>todos.checked?itensSelecionados.add(i.id):itensSelecionados.delete(i.id));desenharItens()}}atualizar();
 }
 function prefixoItemCadastro(item){
+ // normalizar() remove espaços; por isso a classificação usa busca por fragmentos,
+ // nunca regex com \b (que falha em nomes como "CALCA LARANJA EXG").
  const texto=normalizar([item?.nome,item?.descricao,item?.categoria,item?.grupo,item?.tipoItem].filter(Boolean).join(" "));
- // Vestuário profissional e equipamentos de proteção individual pertencem ao grupo EPI.
- const termosEPI=/\b(capacete|oculos|óculos|protetor|abafador|plug|luva|bota|botina|sapato|calcado|calçado|uniforme|camisa|camiseta|calca|calça|jaleco|avental|macacao|macacão|tyvek|tryveco|respirador|mascara|máscara|cinto de seguranca|cinto de segurança|talabarte|trava queda|protetor facial|perneira|mangote)\b/;
- const termosFER=/\b(ferramenta|chave|alicate|marreta|martelo|serrote|furadeira|parafusadeira|esmerilhadeira|lixadeira|ponteiro|talhadeira|trena|nivel|nível|broca|serra|soquete|catraca|torquimetro|torquímetro|jogo de)\b/;
- if(termosEPI.test(texto))return "EPI";
- if(termosFER.test(texto))return "FER";
+ const contem=(termos)=>termos.some(t=>texto.includes(normalizar(t)));
+ // EPIs e vestuário profissional: a descrição do item prevalece sobre a categoria antiga.
+ const termosEPI=["capacete","oculos","protetor","abafador","plug","luva","bota","botina","sapato","calcado","calca","uniforme","camisa","camiseta","jaleco","avental","macacao","tyvek","tryveco","respirador","mascara","cinto de seguranca","talabarte","trava queda","perneira","mangote"];
+ // Ferramentas e acessórios: talhadeira/ponteiro devem ser FER, mesmo que estejam cadastrados como EPI/MAT.
+ const termosFER=["talhadeira","ponteiro","ferramenta","chave","alicate","marreta","martelo","serrote","furadeira","parafusadeira","esmerilhadeira","lixadeira","trena","nivel","broca","serra","soquete","catraca","torquimetro","jogo de"];
+ if(contem(termosEPI))return "EPI";
+ if(contem(termosFER))return "FER";
  const categoria=normalizar(item?.categoria||item||"");
- if(categoria==="epi"||/equipamentodeprotecaoindividual|seguranca|vestuario|uniforme/.test(categoria))return "EPI";
+ if(categoria==="epi"||categoria.includes("equipamentodeprotecaoindividual")||categoria.includes("seguranca")||categoria.includes("vestuario")||categoria.includes("uniforme"))return "EPI";
  if(categoria==="fer"||categoria==="ferramentas"||categoria==="ferramenta")return "FER";
  return prefixoCategoriaItemOriginal(item?.categoria||item||"");
 }
@@ -1275,7 +1279,7 @@ async function importarItens(e){
  const arquivo=e.target.files?.[0];if(!arquivo)return;const b=el("importarArquivo"),msg=el("mensagemImportacao");b.disabled=true;msg.textContent="Lendo arquivo...";
  try{
   if(!window.XLSX)throw new Error("Leitor Excel indisponível. Atualize a página.");const wb=XLSX.read(await arquivo.arrayBuffer(),{type:"array"});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});if(!rows.length)throw new Error("A planilha está vazia.");
-  const novos=rows.map(mapearLinha).filter(x=>x.codigo&&x.nome);if(!novos.length)throw new Error("Cada linha precisa ter Código e Item. Confira os cabeçalhos.");
+  const novos=rows.map(mapearLinha).filter(x=>x.codigo&&x.nome).map(x=>{const grupo=prefixoCategoriaItem(x.categoria,x.nome);if(grupo==="EPI")x.categoria="EPI";else if(grupo==="FER")x.categoria="Ferramentas";return x;});if(!novos.length)throw new Error("Cada linha precisa ter Código e Item. Confira os cabeçalhos.");
   await carregarCadastros();let adicionados=0,atualizados=0,ignorados=0;
   for(let i=0;i<novos.length;i+=350){const lote=writeBatch(db);for(const item of novos.slice(i,i+350)){
    const existente=itens.find(x=>normalizar(x.codigo)===normalizar(item.codigo));
