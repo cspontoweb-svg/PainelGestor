@@ -1271,61 +1271,105 @@ async function reorganizarCodigosCatalogo(){
  if(!admin())return alert("Somente ADMIN_MASTER pode executar a reclassificação e atualização dos históricos.");
  const botao=el('reorganizarCodigos');if(botao)botao.disabled=true;
  try{
-  // Migração completa: catálogo, saldos e snapshots históricos dos módulos.
+  // Lê a base inteira; não depende dos filtros/paginação exibidos na interface.
   const colecoesHistoricas=['requisicoes','cotacoes','pedidos','recebimentos','fiscal','financeiro','historico_fluxo','estoque_movimentacoes','inventarios','inventario_itens','transferencias','manutencoes','avarias'];
   const nomesColecoes=['cadastros','estoque_saldos',...colecoesHistoricas];
   const snaps=await Promise.all(nomesColecoes.map(nome=>getDocs(collection(db,nome))));
   const dados=Object.fromEntries(nomesColecoes.map((nome,i)=>[nome,snaps[i].docs.map(d=>({id:d.id,...d.data()}))]));
   const cadastros=dados.cadastros||[];
-  const ehItem=c=>{const t=normalizar(c.tipo||c.tipoRegistro||'');return !!String(c.nome||c.itemNome||c.descricao||c.nomeItem||'').trim()&&(t.includes('item')||t.includes('produto')||t.includes('material')||/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(String(c.codigo||''))||c.origemCadastro==='IMPORTACAO_EM_MASSA');};
+  const ehItem=c=>{const t=normalizar(c.tipo||c.tipoRegistro||'');const nome=String(c.nome||c.itemNome||c.descricao||c.nomeItem||c.item||'').trim();return !!nome&&(t.includes('item')||t.includes('produto')||t.includes('material')||/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(String(c.codigo||''))||c.origemCadastro==='IMPORTACAO_EM_MASSA');};
   const itens=cadastros.filter(ehItem);
-  const porId=new Map(),porCodigo=new Map(),porNome=new Map();
-  // Inclui itens sem cadastro principal que só existam em saldos.
+  // Saldos sem cadastro também entram no plano, mas não criam um documento de catálogo.
+  const idsCatalogo=new Set(itens.map(x=>x.id));
   for(const s of (dados.estoque_saldos||[])){
    const nome=String(s.itemNome||s.nome||s.descricao||'').trim();if(!nome)continue;
-   const id=String(s.itemId||'');if(id&&!itens.some(x=>x.id===id))itens.push({id,nome,codigo:s.itemCodigo||'',categoria:s.categoria||s.grupo||'',tipo:'ITEM',somenteSaldo:true});
+   const id=String(s.itemId||'');if(!id||!idsCatalogo.has(id))itens.push({id:id||s.id,nome,codigo:s.itemCodigo||'',categoria:s.categoria||s.grupo||'',tipo:'ITEM',somenteSaldo:true});
   }
   const grupos={};
   for(const item of itens){const grupo=prefixoItemCadastro(item);(grupos[grupo]??=[]).push(item);}
   const mapaId=new Map(),mapaCodigo=new Map(),mapaNome=new Map(),plano=[];
   for(const grupo of Object.keys(grupos).sort()){
    grupos[grupo].sort((a,b)=>String(a.nome||a.itemNome||'').localeCompare(String(b.nome||b.itemNome||''),'pt-BR')||String(a.id).localeCompare(String(b.id)));
-   let n=1;for(const item of grupos[grupo]){const codigo=`${grupo}-${String(n++).padStart(3,'0')}`;const nome=String(item.nome||item.itemNome||item.descricao||'').trim();const x={...item,grupo,codigo,nome};plano.push(x);if(item.id)mapaId.set(String(item.id),x);if(item.codigo)mapaCodigo.set(normalizar(item.codigo),x);if(nome)mapaNome.set(normalizar(nome),x);}
+   let n=1;for(const item of grupos[grupo]){
+    const codigo=`${grupo}-${String(n++).padStart(3,'0')}`;
+    const nome=String(item.nome||item.itemNome||item.descricao||'').trim();
+    const x={...item,grupo,codigo,nome};plano.push(x);
+    if(item.id)mapaId.set(String(item.id),x);
+    if(item.codigo)mapaCodigo.set(normalizar(item.codigo),x);
+    if(nome)mapaNome.set(normalizar(nome),x);
+   }
   }
-  const atualizacoes=[];
-  for(const x of plano){if(x.somenteSaldo)continue;const c=cadastros.find(y=>y.id===x.id);if(!c)continue;const categoria=x.grupo==='EPI'?'EPI':x.grupo==='FER'?'Ferramentas':(c.categoria||x.grupo);if(String(c.codigo||'')!==x.codigo||String(c.prefixo||'')!==x.grupo||String(c.grupo||'')!==x.grupo||String(c.categoria||'')!==categoria)atualizacoes.push({colecao:'cadastros',id:c.id,dados:{codigo:x.codigo,categoria,prefixo:x.grupo,grupo:x.grupo}});}
-  const localizar=obj=>{const id=String(obj.itemId||obj.cadastroId||obj.produtoId||obj.materialId||obj.idItem||'');if(id&&mapaId.has(id))return mapaId.get(id);const cod=String(obj.itemCodigo||obj.codigoItem||obj.codigoMaterial||obj.codigoProduto||obj.codItem||'');if(cod&&mapaCodigo.has(normalizar(cod)))return mapaCodigo.get(normalizar(cod));const nome=String(obj.itemNome||obj.nomeItem||obj.descricaoItem||obj.produto||obj.material||obj.descricao||obj.nome||'');if(nome&&mapaNome.has(normalizar(nome)))return mapaNome.get(normalizar(nome));return null;};
-  const camposCodigo=['itemCodigo','codigoItem','codigoMaterial','codigoProduto','codItem'];
-  const camposNome=['itemNome','nomeItem','descricaoItem'];
-  function atualizarEstrutura(valor,alteracoes=[],prof=0){
-   if(!valor||typeof valor!=='object'||prof>12)return valor;
-   if(Array.isArray(valor))return valor.map(v=>atualizarEstrutura(v,alteracoes,prof+1));
+  const atualizacoes=[],chavesAtualizacao=new Set();
+  const adicionar=(colecao,id,dadosNovos)=>{
+   const chave=colecao+'/'+id;const anterior=atualizacoes.find(x=>x.chave===chave);
+   if(anterior)Object.assign(anterior.dados,dadosNovos);else atualizacoes.push({chave,colecao,id,dados:dadosNovos});
+  };
+  for(const x of plano){
+   if(x.somenteSaldo)continue;
+   const c=cadastros.find(y=>y.id===x.id);if(!c)continue;
+   const categoria=x.grupo==='EPI'?'EPI':x.grupo==='FER'?'Ferramentas':(c.categoria||x.grupo);
+   if(String(c.codigo||'')!==x.codigo||String(c.prefixo||'')!==x.grupo||String(c.grupo||'')!==x.grupo||String(c.categoria||'')!==categoria)
+    adicionar('cadastros',c.id,{codigo:x.codigo,categoria,prefixo:x.grupo,grupo:x.grupo});
+  }
+  const aliasesId=['itemId','cadastroId','produtoId','materialId','idItem','idCadastro','referenciaItemId'];
+  const aliasesCodigo=['itemCodigo','codigoItem','codigoMaterial','codigoProduto','codItem','skuItem','referenciaItem'];
+  const aliasesNome=['itemNome','nomeItem','descricaoItem','nomeProduto','descricaoProduto','nomeMaterial','descricaoMaterial','produtoNome','materialNome'];
+  const localizar=(obj)=>{
+   for(const k of aliasesId){const id=String(obj[k]??'').trim();if(id&&mapaId.has(id))return mapaId.get(id);}
+   for(const k of aliasesCodigo){const cod=String(obj[k]??'').trim();if(cod&&mapaCodigo.has(normalizar(cod)))return mapaCodigo.get(normalizar(cod));}
+   // Muitos documentos antigos gravaram apenas {codigo, descricao}; só considera codigo
+   // genérico quando ele coincide com um código antigo do catálogo e há contexto de item.
+   const cod=String(obj.codigo??obj.cod??'').trim();
+   const nome=String(aliasesNome.map(k=>obj[k]).find(Boolean)||obj.descricao||obj.descricaoItem||obj.nomeItem||obj.itemNome||'').trim();
+   const contextoItem=!!nome||aliasesId.some(k=>obj[k])||aliasesCodigo.some(k=>obj[k])||['item','itens','produto','produtos','material','materiais','unidade','quantidade','quantidadeSolicitada','quantidadeRecebida'].some(k=>k in obj);
+   if(cod&&contextoItem&&mapaCodigo.has(normalizar(cod)))return mapaCodigo.get(normalizar(cod));
+   if(nome&&mapaNome.has(normalizar(nome)))return mapaNome.get(normalizar(nome));
+   // Alguns históricos usam o campo item como código ou como descrição.
+   const itemCampo=String(obj.item??'').trim();
+   if(itemCampo&&mapaCodigo.has(normalizar(itemCampo)))return mapaCodigo.get(normalizar(itemCampo));
+   if(itemCampo&&mapaNome.has(normalizar(itemCampo)))return mapaNome.get(normalizar(itemCampo));
+   return null;
+  };
+  let historicosAlterados=0,docsHistoricosLidos=0,linhasHistoricasAlteradas=0;
+  function atualizarEstrutura(valor,estado,prof=0){
+   if(!valor||typeof valor!=='object'||prof>18)return valor;
+   if(Array.isArray(valor))return valor.map(v=>atualizarEstrutura(v,estado,prof+1));
    const obj={...valor};
-   // Só altera "codigo" genérico em objetos aninhados que claramente representem uma linha de item.
    const item=localizar(obj);
    if(item){
-    for(const k of camposCodigo){if(k in obj&&obj[k]!==item.codigo){obj[k]=item.codigo;alteracoes.push(k);}}
-    for(const k of camposNome){if(k in obj&&!obj[k])obj[k]=item.nome;}
-    if(prof>0&&'codigo' in obj&&obj.codigo!==item.codigo)obj.codigo=item.codigo;
-    if('categoria' in obj)obj.categoria=item.grupo==='EPI'?'EPI':item.grupo==='FER'?'Ferramentas':obj.categoria;
-    if('grupo' in obj)obj.grupo=item.grupo;
-    if('prefixo' in obj)obj.prefixo=item.grupo;
+    let mudou=false;
+    for(const k of aliasesCodigo){if(k in obj&&String(obj[k]??'')!==item.codigo){obj[k]=item.codigo;mudou=true;}}
+    // Atualiza codigo/cod somente quando o valor antigo é comprovadamente o código deste item.
+    for(const k of ['codigo','cod']){const valor=String(obj[k]??'').trim();const pareceCodigoItem=/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(valor);if(k in obj&&((mapaCodigo.has(normalizar(valor))&&mapaCodigo.get(normalizar(valor)).codigo===item.codigo)||pareceCodigoItem)&&valor!==item.codigo){obj[k]=item.codigo;mudou=true;}}
+    for(const k of ['categoria','categoriaItem','grupo','prefixo','tipoItem']){
+     if(k in obj){const novo=k==='categoria'||k==='categoriaItem'?(item.grupo==='EPI'?'EPI':item.grupo==='FER'?'Ferramentas':obj[k]):item.grupo;if(String(obj[k]??'')!==String(novo)){obj[k]=novo;mudou=true;}}
+    }
+    if(mudou)estado.linhas++;
    }
-   for(const [k,v] of Object.entries(obj)){if(v&&typeof v==='object')obj[k]=atualizarEstrutura(v,alteracoes,prof+1);}
+   for(const [k,v] of Object.entries(obj)){if(v&&typeof v==='object')obj[k]=atualizarEstrutura(v,estado,prof+1);}
    return obj;
   }
-  // Atualiza saldos sem tocar em quantidades ou identificadores dos documentos.
-  for(const s of (dados.estoque_saldos||[])){const x=mapaId.get(String(s.itemId||''))||mapaCodigo.get(normalizar(s.itemCodigo||''))||mapaNome.get(normalizar(s.itemNome||s.nome||''));if(x&&(s.itemCodigo!==x.codigo||s.grupo!==x.grupo||s.prefixo!==x.grupo))atualizacoes.push({colecao:'estoque_saldos',id:s.id,dados:{itemCodigo:x.codigo,categoria:x.grupo==='EPI'?'EPI':x.grupo==='FER'?'Ferramentas':s.categoria,grupo:x.grupo,prefixo:x.grupo}});}
-  let historicosAlterados=0,docsHistoricosLidos=0;
-  for(const nome of colecoesHistoricas){for(const d of (dados[nome]||[])){docsHistoricosLidos++;const alteracoes=[];const novo=atualizarEstrutura(d,alteracoes,0);if(alteracoes.length){delete novo.id;atualizacoes.push({colecao:nome,id:d.id,dados:{...novo,identificacaoItensAtualizadaEm:serverTimestamp(),identificacaoItensAtualizadaPor:usuario.uid,origemReclassificacaoItens:'MIGRACAO_HISTORICO_CATALOGO'}});historicosAlterados++;}}}
+  // Atualiza saldos preservando quantidade, local e ID.
+  for(const s of (dados.estoque_saldos||[])){
+   const x=mapaId.get(String(s.itemId||''))||mapaCodigo.get(normalizar(s.itemCodigo||''))||mapaNome.get(normalizar(s.itemNome||s.nome||''));
+   if(x){const cat=x.grupo==='EPI'?'EPI':x.grupo==='FER'?'Ferramentas':s.categoria;if(s.itemCodigo!==x.codigo||s.grupo!==x.grupo||s.prefixo!==x.grupo||s.categoria!==cat)adicionar('estoque_saldos',s.id,{itemCodigo:x.codigo,categoria:cat,grupo:x.grupo,prefixo:x.grupo});}
+  }
+  const contagemColecao={};
+  for(const nome of colecoesHistoricas){
+   for(const d of (dados[nome]||[])){
+    docsHistoricosLidos++;const estado={linhas:0};const novo=atualizarEstrutura(d,estado,0);
+    if(estado.linhas){delete novo.id;novo.identificacaoItensAtualizadaEm=serverTimestamp();novo.identificacaoItensAtualizadaPor=usuario.uid;novo.origemReclassificacaoItens='MIGRACAO_HISTORICO_CATALOGO';adicionar(nome,d.id,novo);historicosAlterados++;linhasHistoricasAlteradas+=estado.linhas;contagemColecao[nome]=(contagemColecao[nome]||0)+1;}
+   }
+  }
   const contagemGrupo=Object.fromEntries(Object.entries(grupos).map(([k,v])=>[k,v.length]));
-  const resumo=`RECLASSIFICAÇÃO GERAL — FIRESTORE\n\nItens identificados por grupo:\n${Object.entries(contagemGrupo).sort().map(([k,v])=>`${k}: ${v}`).join('\n')}\n\nDocumentos históricos analisados: ${docsHistoricosLidos}\nDocumentos históricos que terão itens atualizados: ${historicosAlterados}\nTotal de documentos a gravar: ${atualizacoes.length}\n\nA atualização altera somente códigos/categorias dos itens vinculados. Preserva números de requisições, cotações, pedidos e documentos, quantidades, valores, aprovações, assinaturas e demais dados.\n\nRecomenda-se exportar uma cópia do Firestore antes da execução. Confirma a gravação?`;
-  if(!atualizacoes.length){alert('Verificação concluída: nenhum documento precisou de atualização. Se ainda houver códigos antigos, os registros podem não ter vínculo por itemId, código ou descrição reconhecível.');return;}
+  const resumo=`RECLASSIFICAÇÃO GERAL — CATÁLOGO + ESTOQUE + HISTÓRICOS\n\nItens identificados por grupo:\n${Object.entries(contagemGrupo).sort().map(([k,v])=>`${k}: ${v}`).join('\n')}\n\nDocumentos históricos analisados: ${docsHistoricosLidos}\nDocumentos históricos com linhas corrigidas: ${historicosAlterados}\nLinhas de itens corrigidas: ${linhasHistoricasAlteradas}\nDocumentos a gravar (inclui catálogo e saldos): ${atualizacoes.length}\n\nA rotina corrige códigos e categorias de linhas de itens vinculadas por ID, código antigo ou descrição. Preserva IDs e números dos documentos, quantidades, valores, aprovações e assinaturas.\n\nFaça backup do Firestore antes de confirmar. Deseja gravar as alterações?`;
+  if(!atualizacoes.length){alert(`Verificação concluída. Itens no catálogo/saldos: ${itens.length}. Documentos históricos analisados: ${docsHistoricosLidos}. Nenhuma alteração identificada. Se algum código antigo continuar visível, informe o módulo e um exemplo de registro para incluir o formato específico desse documento.`);return;}
   if(!confirm(resumo))return;
+  // Firestore aceita no máximo 500 operações por batch; usamos 400 para margem.
   for(let i=0;i<atualizacoes.length;i+=400){const lote=writeBatch(db);for(const x of atualizacoes.slice(i,i+400))lote.update(doc(db,x.colecao,x.id),x.dados);await lote.commit();}
   await carregarCadastros();await mostrarEstoque();
-  alert(`RECLASSIFICAÇÃO CONCLUÍDA\n\nItens identificados: ${itens.length}\nGrupos encontrados: ${Object.keys(grupos).length}\nDocumentos históricos analisados: ${docsHistoricosLidos}\nDocumentos históricos atualizados: ${historicosAlterados}\nTotal de gravações: ${atualizacoes.length}\n\nAtualize a página com Ctrl + F5 para conferir.`);
- }catch(e){alert('Falha na reclassificação do catálogo e históricos: '+erro(e)+'\n\nSe for erro de permissão do Firestore, será necessário ajustar as regras para permitir a atualização dos documentos históricos ao ADMIN_MASTER.');}
+  alert(`RECLASSIFICAÇÃO CONCLUÍDA NO FIRESTORE\n\nItens identificados: ${itens.length}\nGrupos encontrados: ${Object.keys(grupos).length}\nDocumentos históricos analisados: ${docsHistoricosLidos}\nDocumentos históricos atualizados: ${historicosAlterados}\nLinhas de itens corrigidas: ${linhasHistoricasAlteradas}\nTotal de documentos gravados: ${atualizacoes.length}\n\nAtualize a página com Ctrl + F5 para conferir.`);
+ }catch(e){alert('Falha na reclassificação do catálogo e históricos: '+erro(e)+'\n\nSe for erro de permissão, o Firestore bloqueou a atualização. Nenhuma nova importação deve ser feita até resolver isso.');}
  finally{if(botao)botao.disabled=false;}
 }
 function abrirFormularioItem(){const p=el("painelItem");el("formItem").reset();el("formItem").elements.codigo.value="";el("mensagemItem").textContent="";el("mensagemItem").className="message";p.classList.remove("hidden");p.scrollIntoView({behavior:"smooth",block:"start"});el("formItem").elements.categoria.focus();}
