@@ -1308,7 +1308,14 @@ function prefixoItemCadastro(item){
 function prefixoCategoriaItemOriginal(categoria){const n=normalizar(categoria);const mapa={"combustiveiselubrificantes":"LUB","epc":"EPC","epi":"EPI","equipamentos":"EQP","ferramentas":"FER","limpezaeconservacao":"LIM","locacoes":"LOC","materiaisdeconstrucao":"MAT","materiaiseletricos":"MEL","materiaishidraulicos":"MHI","materialdeescritorio":"MES","pecasecomponentes":"PEC","servicos":"SER","tieinformatica":"TI"};return mapa[n]||n.split(/\s+/).filter(Boolean).map(x=>x[0]).join("").slice(0,3).toUpperCase()||"ITE";}
 function prefixoCategoriaItem(categoria,nome=""){return prefixoItemCadastro({categoria,nome});}
 function numeroCodigoItem(codigo){const m=String(codigo||"").match(/(\d+)$/);return m?Number(m[1]):Number.MAX_SAFE_INTEGER;}
-function gerarCodigoItem(categoria,nome=""){if(!categoria)return "";const prefixo=prefixoCategoriaItem(categoria,nome);let maior=0;itens.forEach(x=>{const p=prefixoItemCadastro(x);const m=String(x.codigo||"").trim().toUpperCase().match(new RegExp(`^${prefixo}[-_ ]?(\\d+)$`));if(p===prefixo&&m)maior=Math.max(maior,Number(m[1]));});let proximo=maior+1,codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;while(itens.some(x=>normalizar(x.codigo)===normalizar(codigo))){proximo++;codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;}return codigo;}
+function codigoItemExiste(codigo,ignorarId=null){const chave=normalizar(codigo);return itens.some(x=>x.id!==ignorarId&&normalizar(x.codigo||"")===chave);}
+function gerarCodigoItem(categoria,nome="",ignorarId=null){
+ if(!categoria)return "";
+ const prefixo=prefixoCategoriaItem(categoria,nome);
+ const usados=new Set(itens.filter(x=>x.id!==ignorarId).map(x=>normalizar(x.codigo||"")));
+ for(let n=1;n<100000;n++){const codigo=`${prefixo}-${String(n).padStart(3,"0")}`;if(!usados.has(normalizar(codigo)))return codigo;}
+ throw new Error("Não foi possível localizar um código livre para esta categoria.");
+}
 async function reorganizarCodigosCatalogo(){
  if(!admin())return alert("Somente ADMIN_MASTER pode executar a reclassificação do catálogo e das referências operacionais.");
  const botao=el('reorganizarCodigos');if(botao)botao.disabled=true;
@@ -1419,13 +1426,26 @@ function editarItemCadastro(id){
  f.elements.codigo.value=item.codigo||"";f.elements.nome.value=item.nome||"";f.elements.descricao.value=item.descricao||"";
  f.elements.categoria.value=item.categoria||"";f.elements.fabricante.value=item.fabricante||"";f.elements.unidade.value=item.unidade||"";
  el("tituloFormularioItem").textContent="Editar item do catálogo";el("salvarItem").textContent="Salvar alterações";
- el("mensagemItem").className="message";el("mensagemItem").textContent="Edite os campos necessários. Se alterar nome ou categoria, o código será recalculado automaticamente.";
+ el("mensagemItem").className="message";el("mensagemItem").textContent="O código é automático. Se estiver vazio, duplicado ou a categoria mudar, será gerado um código livre, sem repetir outro cadastro.";
  el("painelItem").classList.remove("hidden");el("painelItem").scrollIntoView({behavior:"smooth",block:"start"});
 }
 async function salvarItem(e){
  e.preventDefault();const form=e.currentTarget,b=el("salvarItem");b.disabled=true;
- try{const d=Object.fromEntries(new FormData(form).entries());d.nome=d.nome.trim();const prefixo=prefixoCategoriaItem(d.categoria,d.nome);d.codigo=gerarCodigoItem(d.categoria,d.nome);if(prefixo==="EPI")d.categoria="EPI";else if(prefixo==="FER")d.categoria="Ferramentas";d.fabricante=String(d.fabricante||"").trim();if(!d.codigo)throw new Error("Selecione uma categoria para gerar o código automático.");if(itens.some(i=>i.id!==itemEmEdicaoId&&(normalizar(i.codigo)===normalizar(d.codigo)||normalizar(i.nome)===normalizar(d.nome))))throw new Error("Já existe outro item com esse código ou nome. Confira o catálogo.");
- if(itemEmEdicaoId){await updateDoc(doc(db,"cadastros",itemEmEdicaoId),{...d,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});itemEmEdicaoId=null;}else{await addDoc(collection(db,"cadastros"),{...d,tipo:"ITEM",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});}await mostrarCadastros();
+ try{
+  const d=Object.fromEntries(new FormData(form).entries());d.nome=String(d.nome||"").trim();
+  const prefixo=prefixoCategoriaItem(d.categoria,d.nome);
+  const existente=itemEmEdicaoId?itens.find(i=>i.id===itemEmEdicaoId):null;
+  if(prefixo==="EPI")d.categoria="EPI";else if(prefixo==="FER")d.categoria="Ferramentas";
+  const codigoAtual=String(existente?.codigo||"").trim();
+  const prefixoAtual=codigoAtual.match(/^([A-Z]+)[-_ ]?\d+$/i)?.[1]?.toUpperCase()||"";
+  const codigoAtualValido=codigoAtual&&!codigoItemExiste(codigoAtual,itemEmEdicaoId)&&prefixoAtual===prefixo;
+  d.codigo=itemEmEdicaoId?(codigoAtualValido?codigoAtual:gerarCodigoItem(d.categoria,d.nome,itemEmEdicaoId)):gerarCodigoItem(d.categoria,d.nome);
+  d.fabricante=String(d.fabricante||"").trim();
+  if(!d.codigo)throw new Error("Selecione uma categoria para gerar o código automático.");
+  if(itens.some(i=>i.id!==itemEmEdicaoId&&(normalizar(i.codigo)===normalizar(d.codigo)||normalizar(i.nome)===normalizar(d.nome))))throw new Error("Já existe outro item com esse código ou nome. Confira o catálogo.");
+  if(itemEmEdicaoId){await updateDoc(doc(db,"cadastros",itemEmEdicaoId),{...d,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});itemEmEdicaoId=null;}
+  else{await addDoc(collection(db,"cadastros"),{...d,tipo:"ITEM",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});}
+  await mostrarCadastros();
  }catch(err){el("mensagemItem").textContent=erro(err);el("mensagemItem").className="message danger";}finally{b.disabled=false;}
 }
 function baixarModelo(){const linhas=[["Código","Item","Descrição","Categoria"],["EPI-001","CAPACETE DE SEGURANÇA CLASSE B","CAPACETE DE SEGURANÇA","EPI"],["FER-001","JOGO DE CHAVES COMBINADAS","JOGO DE FERRAMENTAS","Ferramentas"]];const csv=linhas.map(l=>l.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="modelo_catalogo_itens.csv";a.click();URL.revokeObjectURL(url);}
