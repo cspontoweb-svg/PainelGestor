@@ -636,27 +636,10 @@ async function mostrarDashboard(){
  el("content").innerHTML=`<h2>Visão gerencial</h2><p class="muted">Painel executivo integrado: volume operacional, pendências, prazos e posição de estoque.</p>
  <div class="panel"><div class="panel-head"><div><b>Filtros da visão</b><small class="muted"> Os indicadores respeitam o período selecionado.</small></div><div class="toolbar"><select id="periodoDash" style="width:auto"><option value="custom">Personalizado</option><option value="1">Hoje</option><option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option><option value="mes">Mês atual</option><option value="mesAnterior">Mês anterior</option><option value="ano">Ano atual</option><option value="0">Todo o período</option></select><input id="periodoDashInicio" type="date" aria-label="Data inicial" style="width:auto;display:none"><input id="periodoDashFim" type="date" aria-label="Data final" style="width:auto;display:none"><select id="visaoDash" style="width:auto"><option value="volume">Gráfico: volume por módulo</option><option value="status">Gráfico: situação dos registros</option></select><button class="secondary" id="atualizarDash">Atualizar</button></div></div></div>
  <div id="indicadoresDash" class="grid"><div class="card">Carregando indicadores...</div></div>
- <section class="panel" id="painelCustosDash">
-  <div class="panel-head"><div><h3>Apuração de despesas por categoria</h3><small class="muted">Valores do financeiro; na ausência, utiliza fiscal ou pedidos como base de compromisso. Não soma fontes diferentes para evitar duplicidade.</small></div><div class="toolbar"><input type="date" id="custoDataInicio" aria-label="Data inicial dos custos" style="width:auto"><input type="date" id="custoDataFim" aria-label="Data final dos custos" style="width:auto"><button class="secondary" id="aplicarFiltroCustos">Aplicar período</button></div></div>
-  <div id="cardsCustosDash" class="grid"><div class="card">Calculando despesas...</div></div>
-  <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));align-items:end">
-   <div><label for="agruparCustosDash">Agrupar gráfico por</label><select id="agruparCustosDash"><option value="categoria">Categoria (individualizada)</option><option value="centroCusto">Centro de custo</option><option value="localEntrega">Trecho / obra / local de entrega</option><option value="fornecedor">Fornecedor</option><option value="item">Item</option><option value="mes">Mês</option></select><small class="muted">Altere o agrupamento para reorganizar o gráfico.</small></div>
-   <div><label for="rankingCustosDash">Ranking por</label><select id="rankingCustosDash"><option value="categoria">Categoria</option><option value="centroCusto">Centro de custo</option><option value="localEntrega">Trecho / obra / local</option><option value="fornecedor">Fornecedor</option><option value="item">Item</option></select></div>
-   <div><label for="limiteRankingCustos">Quantidade no ranking</label><select id="limiteRankingCustos"><option value="5">Top 5</option><option value="10" selected>Top 10</option><option value="20">Top 20</option><option value="0">Todos</option></select></div>
-  </div>
-  <div class="grid" style="grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr)">
-   <div class="panel" style="margin:0"><h3 id="tituloGraficoCustos">Despesas por categoria</h3><div id="graficoCustosDash" class="muted">Aguardando dados financeiros...</div></div>
-   <div class="panel" style="margin:0"><h3 id="tituloRankingCustos">Ranking de despesas</h3><div class="table-wrap"><table><thead><tr><th>Posição</th><th>Grupo</th><th>Despesas</th><th>%</th></tr></thead><tbody id="rankingCustosDash"><tr><td colspan="4">Aguardando dados...</td></tr></tbody></table></div></div>
-  </div>
-  <p id="fonteCustosDash" class="muted" style="font-size:12px;margin-top:10px">Aguardando leitura das fontes.</p>
- </section>
  <div class="panel"><div class="panel-head"><div><h3>Metas de SLA por etapa</h3><small class="muted">Defina as horas corridas permitidas por etapa. Sem meta configurada, o painel mostra o tempo decorrido sem classificar como atraso.</small></div></div><div id="configSla" class="form-grid"></div></div>
  <div class="grid" style="grid-template-columns: minmax(0,1.5fr) minmax(260px,1fr)"><div class="panel"><div class="panel-head"><h3 id="tituloGrafico">Volume por módulo</h3><small class="muted">Registros consultados</small></div><div id="graficoDash"></div></div><div class="panel"><h3>Alertas gerenciais</h3><div id="alertasDash">Analisando pendências...</div></div></div>
  <div class="panel"><h3>Resumo por módulo</h3><div class="table-wrap"><table><thead><tr><th>Módulo</th><th>Registros no período</th><th>Pendências / atenção</th></tr></thead><tbody id="resumoDash"></tbody></table></div></div>`;
  el('atualizarDash').onclick=()=>{if(el('periodoDash').value==='custom'&&el('periodoDashInicio').value&&el('periodoDashFim').value&&el('periodoDashInicio').value>el('periodoDashFim').value)return alert('A data inicial não pode ser posterior à data final.');carregarDashboardDados()};el('periodoDash').onchange=()=>{const c=el('periodoDash').value==='custom';el('periodoDashInicio').style.display=c?'block':'none';el('periodoDashFim').style.display=c?'block':'none';if(!c)carregarDashboardDados()};el('visaoDash').onchange=()=>desenharDashboard(window.dadosDashboard||{});
- const hojeISO=dataLocalISOAgora(),inicioPadrao=new Date();inicioPadrao.setDate(inicioPadrao.getDate()-29);el('custoDataInicio').value=inicioPadrao.toISOString().slice(0,10);el('custoDataFim').value=hojeISO;
- el('aplicarFiltroCustos').onclick=()=>{if(el('custoDataInicio').value&&el('custoDataFim').value&&el('custoDataInicio').value>el('custoDataFim').value)return alert('A data inicial dos custos não pode ser posterior à data final.');desenharCustosDashboard(window.dadosDashboard||{})};
- ['agruparCustosDash','rankingCustosDash','limiteRankingCustos'].forEach(id=>el(id).onchange=()=>desenharCustosDashboard(window.dadosDashboard||{}));
  await carregarDashboardDados();
 }
 async function carregarDashboardDados(){
@@ -666,7 +649,7 @@ async function carregarDashboardDados(){
  for(const m of acessiveis){try{const docs=await buscarDocs(m.id);resultado.todosSla.push(...docs.map(x=>({...x,__modulo:m.id})));const filtrados=docs.filter(x=>{const d=dataMs(x.criadoEm||x.dataSolicitacao||x.dataPedido||x.dataRecebimento||x.dataDocumento||x.vencimento);return !corte||(!d)||(d>=corte&&d<=fimPeriodo)});resultado.modulos.push({id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length});}catch(e){resultado.modulos.push({id:m.id,nome:m.nome,docs:[],total:0,erro:true})}}
  if(temAcesso('estoque')){try{resultado.saldos=await buscarDocs('estoque_saldos');resultado.movs=await buscarDocs('estoque_movimentacoes')}catch(e){}}
  try{resultado.slaConfig=await buscarDocs('sla_config')}catch(e){resultado.slaConfig=[]}
- window.dadosDashboard=resultado;desenharDashboard(resultado);desenharCustosDashboard(resultado);renderConfigSla(resultado.slaConfig);
+ window.dadosDashboard=resultado;desenharDashboard(resultado);renderConfigSla(resultado.slaConfig);
 }
 function desenharDashboard(d){
  const todos=d.modulos.flatMap(m=>m.docs);const pendentes=todos.filter(x=>/pendente|em análise|em cotação|em andamento|atrasad|emitido|parcial/i.test(String(x.status||''))).length;
@@ -686,53 +669,13 @@ function desenharDashboard(d){
  const alertas=[];if(recAdmin)alertas.push(`<div class="note metric-alert"><b>${recAdmin} recebimentos aguardam decisão do ADMIN_MASTER</b><br>Abra Recebimentos e analise as divergências por item.</div>`);if(recEstoque)alertas.push(`<div class="note metric-alert"><b>${recEstoque} recebimentos aguardam lançamento no estoque</b><br>Conclua o lançamento no Almoxarifado Central.</div>`);if(requisicoesAtrasadas)alertas.push(`<div class="note metric-alert"><b>${requisicoesAtrasadas} requisições aguardando aprovação além do SLA</b><br>Verifique a fila de aprovação no módulo Requisições.</div>`);if(pedidosVencidos)alertas.push(`<div class="note metric-alert"><b>${pedidosVencidos} pedidos de compra vencidos</b><br>Confira a previsão de entrega e atualize a tratativa no módulo Pedidos.</div>`);if(emSla)alertas.push(`<div class="note metric-alert"><b>${emSla} processos com SLA vencido</b><br>Priorize a etapa e o responsável.</div>`);if(atrasados)alertas.push(`<div class="note metric-alert"><b>${atrasados} registros atrasados</b><br>Verifique prazos e responsáveis nos módulos.</div>`);if(pendentes)alertas.push(`<div class="note"><b>${pendentes} registros pendentes ou em andamento</b><br>Acompanhe as próximas ações.</div>`);if(criticos)alertas.push(`<div class="note metric-alert"><b>${criticos} saldos no mínimo ou abaixo dele</b><br>Planeje reposição de materiais.</div>`);if(excesso)alertas.push(`<div class="note"><b>${excesso} saldos acima do máximo</b><br>Avalie excesso e capital imobilizado.</div>`);el('alertasDash').innerHTML=alertas.join('')||'<p class="success">Nenhum alerta identificado nos dados consultados.</p>';
  el('resumoDash').innerHTML=d.modulos.map(m=>{const p=m.docs.filter(x=>/pendente|em análise|em cotação|em andamento|atrasad|emitido|parcial/i.test(String(x.status||''))).length;return `<tr><td>${escapar(m.nome)}</td><td>${m.total}</td><td>${p}</td></tr>`}).join('')||'<tr><td colspan="3" class="empty">Sem dados disponíveis.</td></tr>';
 }
-function valorNumericoCusto(v){if(typeof v==='number')return v;let t=String(v??'').trim();if(!t)return 0;t=t.replace(/R\$|\s/g,'');if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');const n=Number(t);return Number.isFinite(n)?n:0;}
-function categoriaDespesa(item){
- const base=item||{};
- const catalogo=Array.isArray(itens)?itens:[];
- const refId=String(base.itemId||base.produtoId||base.idItem||'');
- const refCodigo=String(base.codigo||base.itemCodigo||base.codigoItem||'').trim().toUpperCase();
- const cadastrado=catalogo.find(c=>(refId&&String(c.id)===refId)||(refCodigo&&String(c.codigo||'').trim().toUpperCase()===refCodigo));
- const combinado={...(cadastrado||{}),...base};
- const cod=String(combinado.codigo||combinado.itemCodigo||combinado.codigoItem||'').toUpperCase();
- const nome=String(combinado.descricao||combinado.nome||combinado.item||combinado.material||'').toUpperCase();
- const cat=String(combinado.categoria||combinado.grupo||'').trim();
- if(/^EPI[-_ ]?\d+/i.test(cod)||/\b(EPI|CAPACETE|LUVA|BOTINA|BOTA DE SEGURANÇA|OCULOS DE PROTECAO|ÓCULOS DE PROTEÇÃO|UNIFORME|CAMISA|CALCA|CALÇA|RESPIRADOR|PROTETOR AURICULAR)\b/.test(nome)||/^EPI$/i.test(cat))return 'EPI';
- if(/^FER[-_ ]?\d+/i.test(cod)||/\b(TALHADEIRA|PONTEIRO|FERRAMENTA|ALICATE|MARRETA|MARTELO|CHAVE|TRENA|FURADEIRA|PARAFUSADEIRA|BROCA|SERRA|ESMERILHADEIRA)\b/.test(nome)||/FERRAMENT/i.test(cat))return 'Ferramentas';
- return cat||'Outros';
-}
-function dataCustoRegistro(r){return dataParaMs(r.dataPagamento||r.dataBaixa||r.dataVencimento||r.vencimento||r.dataDocumento||r.dataEmissao||r.dataPedido||r.criadoEm||r.dataSolicitacao);}
-function montarBaseCustos(d){
- const porId=new Map(),porNumero=new Map();for(const m of d.modulos||[])if(m.id==='pedidos')for(const p of m.docs){porId.set(p.id,p);if(p.numeroPedido)porNumero.set(String(p.numeroPedido),p);}
- let fonte='financeiro',docs=(d.modulos.find(m=>m.id==='financeiro')?.docs||[]).filter(x=>valorNumericoCusto(x.valorPago??x.valorTotalPago??x.valor??x.valorTotal)>0);
- if(!docs.length){fonte='fiscal';docs=(d.modulos.find(m=>m.id==='fiscal')?.docs||[]).filter(x=>valorNumericoCusto(x.valorDocumento??x.valorTotal??x.valor)>0)}
- if(!docs.length){fonte='pedidos (valor comprometido)';docs=(d.modulos.find(m=>m.id==='pedidos')?.docs||[]).filter(x=>valorNumericoCusto(x.valorTotal??x.valor)>0)}
- const saida=[];for(const r of docs){const pedido=porId.get(String(r.pedidoId||r.idOrigem||''))||porNumero.get(String(r.pedidoId||r.numeroPedido||''))||r;const total=valorNumericoCusto(r.valorPago??r.valorTotalPago??r.valorDocumento??r.valorTotal??r.valor);const itensPedido=pedido.itensPedido||pedido.itens||r.itensPedido||r.itens||[];const baseItens=itensPedido.filter(i=>valorNumericoCusto(i.valorTotal??(valorNumericoCusto(i.valorUnitario)*valorNumericoCusto(i.quantidade)))>0);const soma=baseItens.reduce((a,i)=>a+valorNumericoCusto(i.valorTotal??(valorNumericoCusto(i.valorUnitario)*valorNumericoCusto(i.quantidade))),0);
-  const comum={centroCusto:r.centroCusto||pedido.centroCusto||pedido.setor||'Não informado',localEntrega:r.localEntrega||pedido.localEntrega||pedido.obra||pedido.frente||'Não informado',fornecedor:r.fornecedor||pedido.fornecedor||'Não informado',data:dataCustoRegistro(r)||dataCustoRegistro(pedido)};
-  if(baseItens.length&&soma>0){for(const it of baseItens){const v=valorNumericoCusto(it.valorTotal??(valorNumericoCusto(it.valorUnitario)*valorNumericoCusto(it.quantidade)));saida.push({...comum,valor:total*v/soma,categoria:categoriaDespesa(it),item:it.descricao||it.nome||it.item||it.codigo||'Item não identificado'});}}
-  else saida.push({...comum,valor:total,categoria:categoriaDespesa({categoria:r.categoria||pedido.categoria,codigo:r.itemCodigo||pedido.itemCodigo,descricao:r.descricao||pedido.descricao}),item:r.descricao||pedido.descricao||'Despesa sem detalhamento'});
- }
- return {linhas:saida,fonte};
-}
-function desenharCustosDashboard(d){
- const box=el('cardsCustosDash');if(!box)return;const base=montarBaseCustos(d);const ini=dataParaMs(el('custoDataInicio')?.value),fim=dataParaMs(el('custoDataFim')?.value);const linhas=base.linhas.filter(x=>(!ini||(!!x.data&&x.data>=ini))&&(!fim||(!!x.data&&x.data<=fim+86399999))); 
- const total=linhas.reduce((a,x)=>a+x.valor,0),porCat={};linhas.forEach(x=>porCat[x.categoria]=(porCat[x.categoria]||0)+x.valor);const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
- const categoriasDisponiveis=[...new Set([...Object.keys(porCat),'EPI','Ferramentas','Outros'])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- const categoriasCards=categoriasDisponiveis.map(c=>[c,porCat[c]||0]);
- box.innerHTML=[['Despesas totais',total],...categoriasCards.map(([n,v])=>['Gastos: '+n,v])].map(([n,v])=>`<div class="card"><span class="muted">${escapar(n)}</span><div class="number" style="font-size:21px">${brl(v)}</div><small class="muted">${total?((v/total)*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'% do total':'Sem valores no período'}</small></div>`).join('');
- const linhasSelecionadas=linhas;
- const chave=el('agruparCustosDash')?.value||'categoria',rank=el('rankingCustosDash')?.value||'categoria',limite=Number(el('limiteRankingCustos')?.value||10);const rotulos={categoria:'Categoria',centroCusto:'Centro de custo',localEntrega:'Trecho / obra / local',fornecedor:'Fornecedor',item:'Item',mes:'Mês'};const nomeMes=ms=>ms?new Date(ms).toLocaleDateString('pt-BR',{month:'short',year:'numeric'}):'Data não informada';const agrupar=(k)=>{const o={};linhasSelecionadas.forEach(x=>{let nome=k==='mes'?nomeMes(x.data):String(x[k]||'Não informado');o[nome]=(o[nome]||0)+x.valor});return Object.entries(o).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor)};
- const dadosGraf=agrupar(chave).slice(0,12),max=Math.max(1,...dadosGraf.map(x=>x.valor));el('tituloGraficoCustos').textContent='Despesas por '+rotulos[chave].toLowerCase();el('graficoCustosDash').innerHTML=dadosGraf.length?`<div class="chart-bars">${dadosGraf.map(x=>`<div class="chart-bar"><b>${brl(x.valor)}</b><div class="bar" style="height:${Math.max(3,x.valor/max*145)}px"></div><small>${escapar(x.nome)}</small></div>`).join('')}</div>`:'<p class="empty">Não há despesas com valor e data compatíveis no período selecionado.</p>';
- const ranking=agrupar(rank),lista=limite?ranking.slice(0,limite):ranking;el('tituloRankingCustos').textContent='Ranking por '+rotulos[rank].toLowerCase();el('rankingCustosDash').innerHTML=lista.length?lista.map((x,i)=>`<tr><td>${i+1}</td><td>${escapar(x.nome)}</td><td><b>${brl(x.valor)}</b></td><td>${total?(x.valor/total*100).toLocaleString('pt-BR',{maximumFractionDigits:1}):'0'}%</td></tr>`).join(''):'<tr><td colspan="4" class="empty">Nenhuma despesa encontrada.</td></tr>';
- el('fonteCustosDash').textContent=`Fonte utilizada: ${base.fonte}. Registros considerados: ${(d.modulos.find(m=>m.id===base.fonte.split(' ')[0])?.docs||[]).length||0}. Despesas detalhadas no período: ${linhas.length}; consideradas no gráfico e ranking: ${linhasSelecionadas.length}. O gráfico e o ranking usam todos os lançamentos do período; os cards separam os valores por categoria. Os totais são rateados proporcionalmente pelos itens do pedido quando há valores por item; quando não há detalhamento, o lançamento fica na categoria informada ou em “Outros”.`;
-}
 
 /* CADASTROS COMPARTILHADOS */
 async function carregarCadastros(){
  const snap=await getDocs(collection(db,"cadastros"));
  const todos=snap.docs.map(d=>({id:d.id,...d.data()}));
  const ativos=todos.filter(x=>x.ativo!==false);
- itens=ativos.filter(x=>["item","produto"].includes(normalizar(x.tipo)));
+ itens=ativos.filter(x=>x.tipo==="ITEM");
  unidades=[...new Set([...unidadesPadrao,...ativos.filter(x=>x.tipo==="UNIDADE").map(x=>x.nome).filter(Boolean)])].sort();
  const personalizadas=ativos.filter(x=>x.tipo==="CRITICIDADE").map(x=>x.nome).filter(Boolean);
  criticidades=[...new Set([...criticidadesPadrao,...personalizadas])];
@@ -1264,10 +1207,10 @@ function mostrarItens(){
  itensPeriodo=itens.filter(x=>dentroPeriodoGlobal(x,"cadastros"));
  el("areaCadastro").innerHTML=`<div class="panel">
   <div class="panel-head"><div><h3>Catálogo mestre de itens e serviços</h3><small class="muted">Estrutura padrão: Código, Item, Descrição e Categoria.</small></div>
-   <div class="toolbar"><button class="secondary" id="selecionarItens">Selecionar todos</button><button class="secondary" id="excluirItens" disabled>Excluir selecionados (0)</button><button class="secondary" id="modeloCSV">Baixar modelo CSV</button><button class="secondary" id="reorganizarCodigos" ${admin()?"":"disabled"}>Reorganizar códigos EPI / FER</button><button class="primary" id="importarArquivo">Importar Excel / CSV</button><button class="primary" id="novoItem">+ Novo item</button></div>
+   <div class="toolbar"><button class="secondary" id="selecionarItens">Selecionar todos</button><button class="secondary" id="excluirItens" disabled>Excluir selecionados (0)</button><button class="secondary" id="modeloCSV">Baixar modelo CSV</button><button class="primary" id="importarArquivo">Importar Excel / CSV</button><button class="primary" id="novoItem">+ Novo item</button></div>
   </div>
 
- <div class="panel hidden" id="painelItem"><h3 id="tituloFormularioItem">Novo item</h3><form id="formItem"><div class="form-grid">
+ <div class="panel hidden" id="painelItem"><h3>Novo item</h3><form id="formItem"><div class="form-grid">
   <div><label>Código automático</label><input name="codigo" required readonly placeholder="Selecione a categoria" title="Gerado automaticamente pela categoria e pela sequência já cadastrada"></div><div><label>Item</label><input name="nome" list="sugestoesItensCadastro" autocomplete="off" required placeholder="Digite para localizar ou cadastrar"><datalist id="sugestoesItensCadastro">${itens.map(x=>`<option value="${escapar(x.nome||"")}" label="${escapar([x.codigo,x.categoria,x.fabricante].filter(Boolean).join(" · "))}"></option>`).join("")}</datalist></div>
   <div class="full"><label>Descrição</label><textarea name="descricao"></textarea></div>
   <div><label>Categoria</label><select name="categoria" required><option value="">Selecione</option>${categorias.map(x=>`<option>${escapar(x)}</option>`).join("")}</select></div>
@@ -1276,240 +1219,41 @@ function mostrarItens(){
  </div><div class="actions"><button type="button" class="secondary" id="cancelarItem">Cancelar</button><button class="primary" id="salvarItem">Salvar item</button></div><div id="mensagemItem" class="message"></div></form></div>
   <div class="note">Colunas reconhecidas: <b>Código | Item | Descrição | Categoria</b>. Também aceita Fabricante e Unidade como colunas complementares. A importação atualiza registros pelo Código, evitando duplicar itens.</div>
   <input id="arquivoItens" type="file" accept=".xlsx,.xls,.csv" class="hidden"><div id="mensagemImportacao" class="message"></div>
-  <div class="table-wrap"><table><thead><tr><th><input class="row-select" type="checkbox" id="todosItens"></th><th>Código</th><th>Item</th><th>Descrição</th><th>Categoria</th><th>Ação</th></tr></thead><tbody id="listaItensTabela"></tbody></table></div>
+  <div class="table-wrap"><table><thead><tr><th><input class="row-select" type="checkbox" id="todosItens"></th><th>Código</th><th>Item</th><th>Descrição</th><th>Categoria</th></tr></thead><tbody id="listaItensTabela"></tbody></table></div>
  </div>`;
- itensSelecionados.clear();desenharItens();el('reorganizarCodigos').onclick=reorganizarCodigosCatalogo;el('formItem').elements.categoria.onchange=()=>{el('formItem').elements.codigo.value=gerarCodigoItem(el('formItem').elements.categoria.value,el('formItem').elements.nome.value);};el('formItem').elements.nome.oninput=()=>{const cat=el('formItem').elements.categoria.value; if(cat)el('formItem').elements.codigo.value=gerarCodigoItem(cat,el('formItem').elements.nome.value);};el('formItem').elements.nome.onchange=()=>{const nome=el('formItem').elements.nome.value.trim();const existente=itens.find(x=>normalizar(x.nome)===normalizar(nome));if(existente){el('mensagemItem').className='message danger';el('mensagemItem').textContent=`Este item já existe no catálogo: ${existente.codigo||'sem código'} — ${existente.nome}. Selecione o cadastro existente na requisição em vez de criar outro.`;}};el('selecionarItens').onclick=()=>{const all=itens.every(i=>itensSelecionados.has(i.id));itens.forEach(i=>all?itensSelecionados.delete(i.id):itensSelecionados.add(i.id));desenharItens()};el('excluirItens').onclick=async()=>{if(!admin())return alert('Somente ADMIN_MASTER pode excluir.');const ids=[...itensSelecionados];if(!ids.length||!confirm(`Excluir permanentemente ${ids.length} item(ns) do catálogo? Requisições antigas não serão apagadas, mas não poderão mais selecionar estes itens.`))return;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,'cadastros',id)));await lote.commit()}itensSelecionados.clear();await carregarCadastros();desenharItens();alert('Itens selecionados excluídos.')}catch(e){alert(erro(e))}};el("modeloCSV").onclick=baixarModelo;el("importarArquivo").onclick=()=>el("arquivoItens").click();el("arquivoItens").onchange=importarItens;el("novoItem").onclick=abrirFormularioItem;el("cancelarItem").onclick=()=>el("painelItem").classList.add("hidden");el("formItem").onsubmit=salvarItem;
+ itensSelecionados.clear();desenharItens();el('formItem').elements.categoria.onchange=()=>{el('formItem').elements.codigo.value=gerarCodigoItem(el('formItem').elements.categoria.value);};el('formItem').elements.nome.onchange=()=>{const nome=el('formItem').elements.nome.value.trim();const existente=itens.find(x=>normalizar(x.nome)===normalizar(nome));if(existente){el('mensagemItem').className='message danger';el('mensagemItem').textContent=`Este item já existe no catálogo: ${existente.codigo||'sem código'} — ${existente.nome}. Selecione o cadastro existente na requisição em vez de criar outro.`;}};el('selecionarItens').onclick=()=>{const all=itens.every(i=>itensSelecionados.has(i.id));itens.forEach(i=>all?itensSelecionados.delete(i.id):itensSelecionados.add(i.id));desenharItens()};el('excluirItens').onclick=async()=>{if(!admin())return alert('Somente ADMIN_MASTER pode excluir.');const ids=[...itensSelecionados];if(!ids.length||!confirm(`Excluir permanentemente ${ids.length} item(ns) do catálogo? Requisições antigas não serão apagadas, mas não poderão mais selecionar estes itens.`))return;try{for(let i=0;i<ids.length;i+=350){const lote=writeBatch(db);ids.slice(i,i+350).forEach(id=>lote.delete(doc(db,'cadastros',id)));await lote.commit()}itensSelecionados.clear();await carregarCadastros();desenharItens();alert('Itens selecionados excluídos.')}catch(e){alert(erro(e))}};el("modeloCSV").onclick=baixarModelo;el("importarArquivo").onclick=()=>el("arquivoItens").click();el("arquivoItens").onchange=importarItens;el("novoItem").onclick=abrirFormularioItem;el("cancelarItem").onclick=()=>el("painelItem").classList.add("hidden");el("formItem").onsubmit=salvarItem;
 }
 let itensSelecionados=new Set();
-function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;const ordenados=[...itensPeriodo].sort((a,b)=>{const pa=prefixoItemCadastro(a),pb=prefixoItemCadastro(b);return pa.localeCompare(pb)||numeroCodigoItem(a.codigo)-numeroCodigoItem(b.codigo)||String(a.nome||"").localeCompare(String(b.nome||""),"pt-BR")});tbody.innerHTML=ordenados.length?ordenados.map(i=>`<tr><td><input class="row-select" type="checkbox" data-item="${escapar(i.id)}" ${itensSelecionados.has(i.id)?'checked':''}></td><td>${escapar(i.codigo||"—")}</td><td><b>${escapar(i.nome)}</b></td><td>${escapar(i.descricao||"—")}</td><td>${escapar(i.categoria||"—")}</td><td><button type="button" class="secondary" data-editar-item="${escapar(i.id)}">Editar</button></td></tr>`).join(""):`<tr><td colspan="6" class="empty">Nenhum item cadastrado.</td></tr>`;
+function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;tbody.innerHTML=itensPeriodo.length?itensPeriodo.map(i=>`<tr><td><input class="row-select" type="checkbox" data-item="${escapar(i.id)}" ${itensSelecionados.has(i.id)?'checked':''}></td><td>${escapar(i.codigo||"—")}</td><td><b>${escapar(i.nome)}</b></td><td>${escapar(i.descricao||"—")}</td><td>${escapar(i.categoria||"—")}</td></tr>`).join(""):`<tr><td colspan="5" class="empty">Nenhum item cadastrado.</td></tr>`;
  const atualizar=()=>{const b=el('excluirItens');if(b){b.disabled=!admin()||!itensSelecionados.size;b.textContent=`Excluir selecionados (${itensSelecionados.size})`}};
  tbody.querySelectorAll('[data-item]').forEach(c=>c.onchange=()=>{c.checked?itensSelecionados.add(c.dataset.item):itensSelecionados.delete(c.dataset.item);atualizar()});
- tbody.querySelectorAll('[data-editar-item]').forEach(b=>b.onclick=()=>editarItemCadastro(b.dataset.editarItem));
  const todos=el('todosItens');if(todos){todos.checked=itens.length>0&&itens.every(i=>itensSelecionados.has(i.id));todos.onchange=()=>{itens.forEach(i=>todos.checked?itensSelecionados.add(i.id):itensSelecionados.delete(i.id));desenharItens()}}atualizar();
 }
-function prefixoItemCadastro(item){
- // Classifica pelo conjunto de campos textuais do cadastro, sem depender do código antigo.
- // normalizar() remove acentos, espaços e separadores; por isso usamos includes().
- const camposTexto=[
-  item?.nome,item?.nomeItem,item?.item,item?.descricao,item?.descricaoItem,
-  item?.itemNome,item?.produto,item?.titulo,item?.grupo,item?.tipoItem,
-  item?.categoria,item?.familia,item?.subcategoria
- ];
- const texto=normalizar(camposTexto.filter(Boolean).join(" "));
- const contem=(termos)=>termos.some(t=>texto.includes(normalizar(t)));
- // Vestuário profissional, calçados e equipamentos de proteção individual.
- const termosEPI=[
-  "capacete","oculos","protetor","abafador","plug","luva","bota","botina",
-  "sapato","calcado","coturno","calca","calça","camisa","camiseta","camisa polo",
-  "polo","uniforme","vestuario","vestimenta","roupa profissional","calção","calcao",
-  "bermuda","blusa","jaqueta","colete refletivo","jaleco","avental","macacao",
-  "tyvek","tryveco","respirador","mascara","cinto de seguranca","talabarte",
-  "trava queda","perneira","mangote","protetor facial","viseira","touca",
-  "creme de protecao","creme protetor","protetor auricular"
- ];
- // Ferramentas manuais e acessórios. Esta regra prevalece para ferramentas específicas,
- // inclusive quando a categoria antiga do cadastro estiver marcada como EPI ou MAT.
- const termosFER=[
-  "talhadeira","ponteiro","ferramenta","chave","alicate","marreta","martelo",
-  "serrote","furadeira","parafusadeira","esmerilhadeira","lixadeira","trena",
-  "nivel","broca","serra","soquete","catraca","torquimetro","jogo de"
- ];
- if(contem(termosFER))return "FER";
- if(contem(termosEPI))return "EPI";
- const categoria=normalizar(item?.categoria||item?.grupo||item||"");
- if(categoria==="epi"||categoria.includes("equipamentodeprotecaoindividual")||categoria.includes("seguranca")||categoria.includes("vestuario")||categoria.includes("uniforme"))return "EPI";
- if(categoria==="fer"||categoria.includes("ferramentas")||categoria.includes("ferramenta"))return "FER";
- return prefixoCategoriaItemOriginal(item?.categoria||item?.grupo||item||"");
-}
-function prefixoCategoriaItemOriginal(categoria){const n=normalizar(categoria);const mapa={"combustiveiselubrificantes":"LUB","epc":"EPC","epi":"EPI","equipamentos":"EQP","ferramentas":"FER","limpezaeconservacao":"LIM","locacoes":"LOC","materiaisdeconstrucao":"MAT","materiaiseletricos":"MEL","materiaishidraulicos":"MHI","materialdeescritorio":"MES","pecasecomponentes":"PEC","servicos":"SER","tieinformatica":"TI"};return mapa[n]||n.split(/\s+/).filter(Boolean).map(x=>x[0]).join("").slice(0,3).toUpperCase()||"ITE";}
-function prefixoCategoriaItem(categoria,nome=""){return prefixoItemCadastro({categoria,nome});}
-function numeroCodigoItem(codigo){const m=String(codigo||"").match(/(\d+)$/);return m?Number(m[1]):Number.MAX_SAFE_INTEGER;}
-function codigoItemExiste(codigo,ignorarId=null){const chave=normalizar(codigo);return itens.some(x=>x.id!==ignorarId&&normalizar(x.codigo||"")===chave);}
-function gerarCodigoItem(categoria,nome="",ignorarId=null){
- if(!categoria)return "";
- const prefixo=prefixoCategoriaItem(categoria,nome);
- const usados=new Set(itens.filter(x=>x.id!==ignorarId).map(x=>normalizar(x.codigo||"")));
- for(let n=1;n<100000;n++){const codigo=`${prefixo}-${String(n).padStart(3,"0")}`;if(!usados.has(normalizar(codigo)))return codigo;}
- throw new Error("Não foi possível localizar um código livre para esta categoria.");
-}
-async function reorganizarCodigosCatalogo(){
- if(!admin())return alert("Somente ADMIN_MASTER pode executar a reclassificação do catálogo e das referências operacionais.");
- const botao=el('reorganizarCodigos');if(botao)botao.disabled=true;
- try{
-  // A rotina NÃO lê nem altera historico_fluxo. O histórico é imutável; a correção
-  // será registrada como um novo evento de auditoria após as atualizações.
-  // Também não acessa coleções sem regras explícitas no Firestore.
-  const colecoesOperacionais=['requisicoes','cotacoes','pedidos','recebimentos','fiscal','financeiro','estoque_movimentacoes','inventarios','inventario_itens'];
-  const nomesColecoes=['cadastros','estoque_saldos',...colecoesOperacionais];
-  const snaps=await Promise.all(nomesColecoes.map(nome=>getDocs(collection(db,nome))));
-  const dados=Object.fromEntries(nomesColecoes.map((nome,i)=>[nome,snaps[i].docs.map(d=>({id:d.id,...d.data()}))]));
-  const cadastros=dados.cadastros||[];
-  const ehItem=c=>{const t=normalizar(c.tipo||c.tipoRegistro||'');const nome=String(c.nome||c.itemNome||c.descricao||c.nomeItem||c.item||'').trim();return !!nome&&(t.includes('item')||t.includes('produto')||t.includes('material')||/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(String(c.codigo||''))||c.origemCadastro==='IMPORTACAO_EM_MASSA');};
-  const itens=cadastros.filter(ehItem);
-  const idsCatalogo=new Set(itens.map(x=>x.id));
-  for(const s of (dados.estoque_saldos||[])){
-   const nome=String(s.itemNome||s.nome||s.descricao||'').trim();if(!nome)continue;
-   const id=String(s.itemId||'');if(!id||!idsCatalogo.has(id))itens.push({id:id||s.id,nome,codigo:s.itemCodigo||'',categoria:s.categoria||s.grupo||'',tipo:'ITEM',somenteSaldo:true});
-  }
-  const grupos={};
-  for(const item of itens){const grupo=prefixoItemCadastro(item);(grupos[grupo]??=[]).push(item);}
-  const mapaId=new Map(),mapaCodigo=new Map(),mapaNome=new Map(),plano=[];
-  for(const grupo of Object.keys(grupos).sort()){
-   grupos[grupo].sort((a,b)=>String(a.nome||a.itemNome||'').localeCompare(String(b.nome||b.itemNome||''),'pt-BR')||String(a.id).localeCompare(String(b.id)));
-   let n=1;for(const item of grupos[grupo]){
-    const codigo=`${grupo}-${String(n++).padStart(3,'0')}`;
-    const nome=String(item.nome||item.itemNome||item.descricao||'').trim();
-    const x={...item,grupo,codigo,nome};plano.push(x);
-    if(item.id)mapaId.set(String(item.id),x);
-    if(item.codigo)mapaCodigo.set(normalizar(item.codigo),x);
-    if(nome)mapaNome.set(normalizar(nome),x);
-   }
-  }
-  const atualizacoes=[],chavesAtualizacao=new Set();
-  const adicionar=(colecao,id,dadosNovos)=>{
-   const chave=colecao+'/'+id;const anterior=atualizacoes.find(x=>x.chave===chave);
-   if(anterior)Object.assign(anterior.dados,dadosNovos);else{chavesAtualizacao.add(chave);atualizacoes.push({chave,colecao,id,dados:dadosNovos});}
-  };
-  for(const x of plano){
-   if(x.somenteSaldo)continue;
-   const c=cadastros.find(y=>y.id===x.id);if(!c)continue;
-   const categoria=x.grupo==='EPI'?'EPI':x.grupo==='FER'?'Ferramentas':(c.categoria||x.grupo);
-   if(String(c.codigo||'')!==x.codigo||String(c.prefixo||'')!==x.grupo||String(c.grupo||'')!==x.grupo||String(c.categoria||'')!==categoria)
-    adicionar('cadastros',c.id,{codigo:x.codigo,categoria,prefixo:x.grupo,grupo:x.grupo});
-  }
-  const aliasesId=['itemId','cadastroId','produtoId','materialId','idItem','idCadastro','referenciaItemId'];
-  const aliasesCodigo=['itemCodigo','codigoItem','codigoMaterial','codigoProduto','codItem','skuItem','referenciaItem'];
-  const aliasesNome=['itemNome','nomeItem','descricaoItem','nomeProduto','descricaoProduto','nomeMaterial','descricaoMaterial','produtoNome','materialNome'];
-  const localizar=(obj)=>{
-   for(const k of aliasesId){const id=String(obj[k]??'').trim();if(id&&mapaId.has(id))return mapaId.get(id);}
-   for(const k of aliasesCodigo){const cod=String(obj[k]??'').trim();if(cod&&mapaCodigo.has(normalizar(cod)))return mapaCodigo.get(normalizar(cod));}
-   const cod=String(obj.codigo??obj.cod??'').trim();
-   const nome=String(aliasesNome.map(k=>obj[k]).find(Boolean)||obj.descricao||obj.descricaoItem||obj.nomeItem||obj.itemNome||'').trim();
-   const contextoItem=!!nome||aliasesId.some(k=>obj[k])||aliasesCodigo.some(k=>obj[k])||['item','itens','produto','produtos','material','materiais','unidade','quantidade','quantidadeSolicitada','quantidadeRecebida'].some(k=>k in obj);
-   if(cod&&contextoItem&&mapaCodigo.has(normalizar(cod)))return mapaCodigo.get(normalizar(cod));
-   if(nome&&mapaNome.has(normalizar(nome)))return mapaNome.get(normalizar(nome));
-   const itemCampo=String(obj.item??'').trim();
-   if(itemCampo&&mapaCodigo.has(normalizar(itemCampo)))return mapaCodigo.get(normalizar(itemCampo));
-   if(itemCampo&&mapaNome.has(normalizar(itemCampo)))return mapaNome.get(normalizar(itemCampo));
-   return null;
-  };
-  let documentosOperacionaisAlterados=0,linhasOperacionaisAlteradas=0;
-  function atualizarEstrutura(valor,estado,prof=0){
-   if(!valor||typeof valor!=='object'||prof>18)return valor;
-   if(Array.isArray(valor))return valor.map(v=>atualizarEstrutura(v,estado,prof+1));
-   const obj={...valor};const item=localizar(obj);
-   if(item){
-    let mudou=false;
-    for(const k of aliasesCodigo){if(k in obj&&String(obj[k]??'')!==item.codigo){obj[k]=item.codigo;mudou=true;}}
-    for(const k of ['codigo','cod']){const valorCodigo=String(obj[k]??'').trim();const pareceCodigoItem=/^(MAT|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\d+$/i.test(valorCodigo);if(k in obj&&((mapaCodigo.has(normalizar(valorCodigo))&&mapaCodigo.get(normalizar(valorCodigo)).codigo===item.codigo)||pareceCodigoItem)&&valorCodigo!==item.codigo){obj[k]=item.codigo;mudou=true;}}
-    for(const k of ['categoria','categoriaItem','grupo','prefixo','tipoItem']){
-     if(k in obj){const novo=k==='categoria'||k==='categoriaItem'?(item.grupo==='EPI'?'EPI':item.grupo==='FER'?'Ferramentas':obj[k]):item.grupo;if(String(obj[k]??'')!==String(novo)){obj[k]=novo;mudou=true;}}
-    }
-    if(mudou)estado.linhas++;
-   }
-   for(const [k,v] of Object.entries(obj)){if(v&&typeof v==='object')obj[k]=atualizarEstrutura(v,estado,prof+1);}
-   return obj;
-  }
-  for(const s of (dados.estoque_saldos||[])){
-   const x=mapaId.get(String(s.itemId||''))||mapaCodigo.get(normalizar(s.itemCodigo||''))||mapaNome.get(normalizar(s.itemNome||s.nome||''));
-   if(x){const cat=x.grupo==='EPI'?'EPI':x.grupo==='FER'?'Ferramentas':s.categoria;if(s.itemCodigo!==x.codigo||s.grupo!==x.grupo||s.prefixo!==x.grupo||s.categoria!==cat)adicionar('estoque_saldos',s.id,{itemCodigo:x.codigo,categoria:cat,grupo:x.grupo,prefixo:x.grupo});}
-  }
-  const contagemColecao={};
-  for(const nome of colecoesOperacionais){
-   for(const d of (dados[nome]||[])){
-    const estado={linhas:0};const novo=atualizarEstrutura(d,estado,0);
-    if(estado.linhas){delete novo.id;novo.identificacaoItensAtualizadaEm=serverTimestamp();novo.identificacaoItensAtualizadaPor=usuario.uid;novo.origemReclassificacaoItens='CORRECAO_REFERENCIAS_OPERACIONAIS';adicionar(nome,d.id,novo);documentosOperacionaisAlterados++;linhasOperacionaisAlteradas+=estado.linhas;contagemColecao[nome]=(contagemColecao[nome]||0)+1;}
-   }
-  }
-  const contagemGrupo=Object.fromEntries(Object.entries(grupos).map(([k,v])=>[k,v.length]));
-  const resumo=`CORREÇÃO CONTROLADA — CATÁLOGO E REFERÊNCIAS OPERACIONAIS\n\nItens identificados por grupo:\n${Object.entries(contagemGrupo).sort().map(([k,v])=>`${k}: ${v}`).join('\n')}\n\nDocumentos operacionais que serão atualizados: ${documentosOperacionaisAlterados}\nLinhas de itens corrigidas: ${linhasOperacionaisAlteradas}\nSaldos/cadastros e referências operacionais serão atualizados preservando os IDs dos documentos.\n\nA coleção historico_fluxo NÃO será alterada nem excluída. Após a correção será criado um NOVO evento de auditoria.\n\nColeções transferencias, manutencoes e avarias foram deixadas de fora porque ainda não possuem regras específicas de acesso no Firestore.\n\nFaça backup do Firestore antes de confirmar. Deseja continuar?`;
-  if(!atualizacoes.length){alert(`Verificação concluída. Itens identificados: ${itens.length}. Nenhuma alteração de cadastro, saldo ou referência operacional foi encontrada.`);return;}
-  if(!confirm(resumo))return;
-  for(let i=0;i<atualizacoes.length;i+=400){const lote=writeBatch(db);for(const x of atualizacoes.slice(i,i+400))lote.update(doc(db,x.colecao,x.id),x.dados);await lote.commit();}
-  // Auditoria complementar: cria um novo evento; não modifica eventos anteriores.
-  await addDoc(collection(db,'historico_fluxo'),{codigoEvento:codigoUnico('COR'),processoId:'MIGRACAO-CATALOGO',documentoId:'CATALOGO-GERAL',modulo:'gestao',acao:'Correção controlada de classificação do catálogo e referências operacionais',justificativa:'Códigos, grupos e categorias corrigidos preservando os IDs dos cadastros e documentos. Histórico anterior mantido imutável.',usuarioUid:usuario.uid,usuarioEmail:usuario.email,usuarioNome:perfil?.nome||usuario.email,criadoEm:serverTimestamp(),itensIdentificados:itens.length,documentosOperacionaisAlterados,linhasOperacionaisAlteradas,totalDocumentosAtualizados:atualizacoes.length,colecoesAtualizadas:contagemColecao,colecoesIgnoradas:['historico_fluxo','transferencias','manutencoes','avarias']});
-  await carregarCadastros();await mostrarEstoque();
-  alert(`CORREÇÃO CONTROLADA CONCLUÍDA\n\nItens identificados: ${itens.length}\nGrupos encontrados: ${Object.keys(grupos).length}\nDocumentos operacionais atualizados: ${documentosOperacionaisAlterados}\nLinhas de itens corrigidas: ${linhasOperacionaisAlteradas}\nTotal de documentos gravados: ${atualizacoes.length}\n\nHistórico anterior preservado. Um novo evento de auditoria foi registrado.\n\nColeções não processadas por ausência de regras específicas: transferencias, manutencoes e avarias.`);
- }catch(e){alert('Falha na correção controlada: '+erro(e)+'\n\nA rotina não altera nem exclui historico_fluxo. Se houver falha de permissão, confira as regras das coleções operacionais e interrompa novas importações até corrigir.');}
- finally{if(botao)botao.disabled=false;}
-}
-let itemEmEdicaoId=null;
-function abrirFormularioItem(){itemEmEdicaoId=null;el("tituloFormularioItem").textContent="Novo item";el("salvarItem").textContent="Salvar item";const p=el("painelItem");el("formItem").reset();el("formItem").elements.codigo.value="";el("mensagemItem").textContent="";el("mensagemItem").className="message";p.classList.remove("hidden");p.scrollIntoView({behavior:"smooth",block:"start"});el("formItem").elements.categoria.focus();}
-
-function editarItemCadastro(id){
- const item=itens.find(x=>x.id===id);if(!item)return alert("Item não localizado. Atualize a lista e tente novamente.");
- itemEmEdicaoId=id;const f=el("formItem");f.reset();
- f.elements.codigo.value=item.codigo||"";f.elements.nome.value=item.nome||"";f.elements.descricao.value=item.descricao||"";
- f.elements.categoria.value=item.categoria||"";f.elements.fabricante.value=item.fabricante||"";f.elements.unidade.value=item.unidade||"";
- el("tituloFormularioItem").textContent="Editar item do catálogo";el("salvarItem").textContent="Salvar alterações";
- el("mensagemItem").className="message";el("mensagemItem").textContent="O código é automático. Se estiver vazio, duplicado ou a categoria mudar, será gerado um código livre, sem repetir outro cadastro.";
- el("painelItem").classList.remove("hidden");el("painelItem").scrollIntoView({behavior:"smooth",block:"start"});
-}
+function prefixoCategoriaItem(categoria){const n=normalizar(categoria);const mapa={"combustiveiselubrificantes":"LUB","epc":"EPC","epi":"EPI","equipamentos":"EQP","ferramentas":"FER","limpezaeconservacao":"LIM","locacoes":"LOC","materiaisdeconstrucao":"MAT","materiaiseletricos":"MEL","materiaishidraulicos":"MHI","materialdeescritorio":"MES","pecasecomponentes":"PEC","servicos":"SER","tieinformatica":"TI"};return mapa[n]||n.split(/\s+/).filter(Boolean).map(x=>x[0]).join("").slice(0,3).toUpperCase()||"ITE";}
+function gerarCodigoItem(categoria){if(!categoria)return "";const prefixo=prefixoCategoriaItem(categoria);let maior=0;itens.forEach(x=>{const codigo=String(x.codigo||"").trim().toUpperCase();const m=codigo.match(new RegExp(`^${prefixo}[-_ ]?(\\d+)$`));if(m)maior=Math.max(maior,Number(m[1]));});let proximo=maior+1,codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;while(itens.some(x=>normalizar(x.codigo)===normalizar(codigo))){proximo++;codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;}return codigo;}
+function abrirFormularioItem(){const p=el("painelItem");el("formItem").reset();el("formItem").elements.codigo.value="";el("mensagemItem").textContent="";el("mensagemItem").className="message";p.classList.remove("hidden");p.scrollIntoView({behavior:"smooth",block:"start"});el("formItem").elements.categoria.focus();}
 async function salvarItem(e){
  e.preventDefault();const form=e.currentTarget,b=el("salvarItem");b.disabled=true;
- try{
-  const d=Object.fromEntries(new FormData(form).entries());d.nome=String(d.nome||"").trim();
-  const prefixo=prefixoCategoriaItem(d.categoria,d.nome);
-  const existente=itemEmEdicaoId?itens.find(i=>i.id===itemEmEdicaoId):null;
-  if(prefixo==="EPI")d.categoria="EPI";else if(prefixo==="FER")d.categoria="Ferramentas";
-  const codigoAtual=String(existente?.codigo||"").trim();
-  const prefixoAtual=codigoAtual.match(/^([A-Z]+)[-_ ]?\d+$/i)?.[1]?.toUpperCase()||"";
-  const codigoAtualValido=codigoAtual&&!codigoItemExiste(codigoAtual,itemEmEdicaoId)&&prefixoAtual===prefixo;
-  d.codigo=itemEmEdicaoId?(codigoAtualValido?codigoAtual:gerarCodigoItem(d.categoria,d.nome,itemEmEdicaoId)):gerarCodigoItem(d.categoria,d.nome);
-  d.fabricante=String(d.fabricante||"").trim();
-  if(!d.codigo)throw new Error("Selecione uma categoria para gerar o código automático.");
-  if(itens.some(i=>i.id!==itemEmEdicaoId&&(normalizar(i.codigo)===normalizar(d.codigo)||normalizar(i.nome)===normalizar(d.nome))))throw new Error("Já existe outro item com esse código ou nome. Confira o catálogo.");
-  if(itemEmEdicaoId){await updateDoc(doc(db,"cadastros",itemEmEdicaoId),{...d,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});itemEmEdicaoId=null;}
-  else{await addDoc(collection(db,"cadastros"),{...d,tipo:"ITEM",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});}
-  await mostrarCadastros();
+ try{const d=Object.fromEntries(new FormData(form).entries());d.codigo=gerarCodigoItem(d.categoria);d.nome=d.nome.trim();d.fabricante=String(d.fabricante||"").trim();if(!d.codigo)throw new Error("Selecione uma categoria para gerar o código automático.");if(itens.some(i=>normalizar(i.codigo)===normalizar(d.codigo)||normalizar(i.nome)===normalizar(d.nome)))throw new Error("Já existe item com esse código ou nome. Localize o cadastro existente na lista de sugestões.");
+ await addDoc(collection(db,"cadastros"),{...d,tipo:"ITEM",ativo:true,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});await mostrarCadastros();
  }catch(err){el("mensagemItem").textContent=erro(err);el("mensagemItem").className="message danger";}finally{b.disabled=false;}
 }
-function baixarModelo(){const linhas=[["Código","Item","Descrição","Categoria"],["EPI-001","CAPACETE DE SEGURANÇA CLASSE B","CAPACETE DE SEGURANÇA","EPI"],["FER-001","JOGO DE CHAVES COMBINADAS","JOGO DE FERRAMENTAS","Ferramentas"]];const csv=linhas.map(l=>l.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="modelo_catalogo_itens.csv";a.click();URL.revokeObjectURL(url);}
+function baixarModelo(){const linhas=[["Código","Item","Descrição","Categoria"],["MAT-001","Capacete Verde","Capacete de segurança classe B","EPI"]];const csv=linhas.map(l=>l.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="modelo_catalogo_itens.csv";a.click();URL.revokeObjectURL(url);}
 function mapearLinha(row){
- const entradas=Object.entries(row).map(([k,v])=>({chave:normalizar(k),valor:String(v??"").trim()}));
- const d={};entradas.forEach(x=>{if(x.valor)d[x.chave]=x.valor;});
+ const d={};Object.entries(row).forEach(([k,v])=>d[normalizar(k)]=String(v??"").trim());
  const b=(...ks)=>{for(const k of ks){if(d[k])return d[k]}return ""};
- // Corrige planilhas exportadas com cabeçalho deslocado ou uma coluna vazia:
- // procura o código real em qualquer coluna, em vez de confiar somente no título.
- const rxCodigo=/^(?:MAT|MDO|EPI|FER|EPC|EQP|LUB|LIM|LOC|MEL|MHI|MES|PEC|SER|TI)[-_ ]?\\d+$/i;
- const idxCodigo=entradas.findIndex(x=>rxCodigo.test(x.valor));
- let codigo=b("codigo","cod","sku","referencia","codigointerno");
- let nome=b("item","nome","produto","servico","descricaoitem","nomedoitem","descricaodoproduto");
- let descricao=b("descricao","detalhamento","especificacao","observacao");
- let categoria=b("categoria","grupo","familia","tipoitem");
- if(idxCodigo>=0){
-  codigo=entradas[idxCodigo].valor;
-  const posteriores=entradas.slice(idxCodigo+1).filter(x=>x.valor);
-  // Quando o código aparece na coluna "Item", o nome verdadeiro é a célula seguinte.
-  if(posteriores.length){
-   nome=posteriores[0].valor;
-   if(posteriores.length>1)descricao=posteriores[1].valor;
-   if(posteriores.length>2)categoria=posteriores[posteriores.length-1].valor;
-  }
- }
- return {codigo,nome,descricao,categoria,fabricante:b("fabricante","marca"),unidade:b("unidade","und","um","unidadedemedida")};
+ return {codigo:b("codigo","cod","sku","referencia","codigointerno"),nome:b("item","nome","produto","servico","descricaoitem","nomedoitem","descricaodoproduto"),descricao:b("descricao","detalhamento","especificacao","observacao"),categoria:b("categoria","grupo","familia","tipoitem"),fabricante:b("fabricante","marca"),unidade:b("unidade","und","um","unidadedemedida")};
 }
 async function importarItens(e){
  const arquivo=e.target.files?.[0];if(!arquivo)return;const b=el("importarArquivo"),msg=el("mensagemImportacao");b.disabled=true;msg.textContent="Lendo arquivo...";
  try{
   if(!window.XLSX)throw new Error("Leitor Excel indisponível. Atualize a página.");const wb=XLSX.read(await arquivo.arrayBuffer(),{type:"array"});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});if(!rows.length)throw new Error("A planilha está vazia.");
-  const novos=rows.map(mapearLinha).filter(x=>x.codigo&&x.nome).map(x=>{const grupo=prefixoCategoriaItem(x.categoria,x.nome);x.grupoClassificado=grupo;if(grupo==="EPI")x.categoria="EPI";else if(grupo==="FER")x.categoria="Ferramentas";return x;});if(!novos.length)throw new Error("Não localizei linhas com código e descrição. Confira se a planilha tem uma coluna com códigos MAT/MDO/EPI/FER e uma coluna com o nome do item.");
+  const novos=rows.map(mapearLinha).filter(x=>x.codigo&&x.nome);if(!novos.length)throw new Error("Cada linha precisa ter Código e Item. Confira os cabeçalhos.");
   await carregarCadastros();let adicionados=0,atualizados=0,ignorados=0;
-  const maximos={};
-  for(const x of itens){const g=prefixoItemCadastro(x);const m=String(x.codigo||"").match(new RegExp("^"+g+"[-_ ]?(\\\\d+)$","i"));if(m)maximos[g]=Math.max(maximos[g]||0,Number(m[1]));}
-  const codigoNovo=(grupo)=>{const n=(maximos[grupo]||0)+1;maximos[grupo]=n;return grupo+"-"+String(n).padStart(3,"0");};
   for(let i=0;i<novos.length;i+=350){const lote=writeBatch(db);for(const item of novos.slice(i,i+350)){
-   const porCodigo=itens.find(x=>normalizar(x.codigo)===normalizar(item.codigo));
-   const nomesIguais=itens.filter(x=>normalizar(x.nome)===normalizar(item.nome));
-   const existente=porCodigo||(nomesIguais.length===1?nomesIguais[0]:null);
-   const grupo=item.grupoClassificado;
-   if(["EPI","FER"].includes(grupo)){
-    if(existente&&new RegExp("^"+grupo+"[-_ ]?\\\\d+$","i").test(String(existente.codigo||"")))item.codigo=existente.codigo;
-    else item.codigo=codigoNovo(grupo);
-   }
-   delete item.grupoClassificado;
+   const existente=itens.find(x=>normalizar(x.codigo)===normalizar(item.codigo));
    if(existente){lote.update(doc(db,"cadastros",existente.id),{...item,tipo:"ITEM",ativo:true,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid});atualizados++;}
-   else if(nomesIguais.length>1){ignorados++;}
+   else if(itens.some(x=>normalizar(x.nome)===normalizar(item.nome))){ignorados++;}
    else{const ref=doc(collection(db,"cadastros"));lote.set(ref,{...item,tipo:"ITEM",ativo:true,origemImportacao:arquivo.name,criadoEm:serverTimestamp(),criadoPor:usuario.uid,criadoPorEmail:usuario.email});adicionados++;}
   }await lote.commit();}
   await carregarCadastros();desenharItens();msg.className="message success";msg.textContent=`Importação finalizada: ${adicionados} incluídos, ${atualizados} atualizados e ${ignorados} ignorados por duplicidade de nome.`;
@@ -1766,168 +1510,7 @@ async function telaMovimentacao(){
  el('pdfMovSelecionadas')?.addEventListener('click',()=>{const ids=[...document.querySelectorAll('.check-mov-pdf:checked')].map(c=>c.dataset.idMovPdf);const selecionadas=movs.filter(m=>ids.includes(m.id));if(!selecionadas.length)return alert('Selecione pelo menos uma movimentação no histórico.');try{gerarPdfMovimentacoesSelecionadas(selecionadas)}catch(e){alert(erro(e))}});
  if(!podeMov)return;
  let linhas=[];
- 
-function desenharItensMov(){
-  const tb = el('itensMov');
-  if(!tb) return;
-
-  tb.innerHTML = linhas.map((l,i)=>{
-    const itemAtual = estoqueItens.find(x=>x.id===l.itemId);
-    const textoAtual = l.texto || (
-      itemAtual
-        ? `${itemAtual.codigo || itemAtual.id} — ${itemAtual.nome}`
-        : ''
-    );
-
-    return `
-      <tr>
-        <td>
-          <label style="display:flex;align-items:center;gap:7px;margin:0">
-            <input
-              type="checkbox"
-              data-incluir-mov="${i}"
-              ${l.incluir!==false?'checked':''}
-              style="width:auto">
-            Incluir
-          </label>
-        </td>
-
-        <td style="min-width:280px">
-          <input
-            type="text"
-            data-item-mov="${i}"
-            list="listaItensMov${i}"
-            value="${escapar(textoAtual)}"
-            placeholder="Digite o código ou nome do item..."
-            autocomplete="off"
-            required>
-
-          <datalist id="listaItensMov${i}">
-            ${estoqueItens.map(item=>`
-              <option value="${escapar(
-                `${item.codigo || item.id} — ${item.nome}`
-              )}"></option>
-              <option value="${escapar(item.nome)}"></option>
-              <option value="${escapar(item.codigo || item.id)}"></option>
-            `).join('')}
-          </datalist>
-        </td>
-
-        <td>
-          <input
-            data-qtd-mov="${i}"
-            type="number"
-            min="0.0001"
-            step="any"
-            value="${l.quantidade || 1}"
-            required>
-        </td>
-
-        <td>
-          <span data-und-mov="${i}">
-            ${escapar(itemAtual?.unidade || '—')}
-          </span>
-        </td>
-
-        <td>
-          <button
-            type="button"
-            class="secondary"
-            data-remover-mov="${i}">
-            Remover
-          </button>
-        </td>
-      </tr>
-    `;
-  }).join('');
-
-  linhas.forEach((l,i)=>{
-    const campo = document.querySelector(
-      `[data-item-mov="${i}"]`
-    );
-
-    const unidade = document.querySelector(
-      `[data-und-mov="${i}"]`
-    );
-
-    const chk = document.querySelector(
-      `[data-incluir-mov="${i}"]`
-    );
-
-    const qtd = document.querySelector(
-      `[data-qtd-mov="${i}"]`
-    );
-
-    function localizarItem(valor){
-      const termo = normalizar(valor);
-
-      if(!termo) return null;
-
-      return estoqueItens.find(item=>{
-        const codigo = normalizar(item.codigo || item.id);
-        const nome = normalizar(item.nome);
-        const completo = normalizar(
-          `${item.codigo || item.id} — ${item.nome}`
-        );
-
-        return termo===codigo ||
-               termo===nome ||
-               termo===completo;
-      }) || null;
-    }
-
-    function atualizarSelecao(){
-      const item = localizarItem(campo.value);
-
-      if(item){
-        l.itemId = item.id;
-        l.texto = `${item.codigo || item.id} — ${item.nome}`;
-        campo.value = l.texto;
-        unidade.textContent = item.unidade || '—';
-      }else{
-        l.itemId = '';
-        l.texto = campo.value;
-        unidade.textContent = '—';
-      }
-    }
-
-    if(chk){
-      chk.onchange = ()=>l.incluir = chk.checked;
-    }
-
-    if(campo){
-      campo.oninput = ()=>{
-        atualizarSelecao();
-      };
-
-      campo.onchange = ()=>{
-        atualizarSelecao();
-
-        if(!l.itemId && campo.value.trim()){
-          unidade.textContent = '—';
-        }
-      };
-
-      campo.onblur = ()=>{
-        atualizarSelecao();
-      };
-    }
-
-    if(qtd){
-      qtd.onchange = e=>{
-        l.quantidade = Number(e.target.value);
-      };
-    }
-  });
-
-  document.querySelectorAll('[data-remover-mov]').forEach(b=>{
-    b.onclick = ()=>{
-      linhas.splice(Number(b.dataset.removerMov),1);
-      desenharItensMov();
-    };
-  });
-}
-
+ function desenharItensMov(){const tb=el('itensMov');if(!tb)return;tb.innerHTML=linhas.map((l,i)=>`<tr><td><label style="display:flex;align-items:center;gap:7px;margin:0"><input type="checkbox" data-incluir-mov="${i}" ${l.incluir!==false?'checked':''} style="width:auto"> Incluir</label></td><td><select data-item-mov="${i}" required><option value="">Selecione</option>${opcoesItens()}</select></td><td><input data-qtd-mov="${i}" type="number" min="0.0001" step="any" value="${l.quantidade||1}" required></td><td><span data-und-mov="${i}">${escapar(estoqueItens.find(x=>x.id===l.itemId)?.unidade||'—')}</span></td><td><button type="button" class="secondary" data-remover-mov="${i}">Remover</button></td></tr>`).join('');linhas.forEach((l,i)=>{const sel=document.querySelector(`[data-item-mov="${i}"]`);sel.value=l.itemId||'';const chk=document.querySelector(`[data-incluir-mov="${i}"]`);if(chk)chk.onchange=()=>l.incluir=chk.checked;sel.onchange=()=>{l.itemId=sel.value;const it=estoqueItens.find(x=>x.id===l.itemId);document.querySelector(`[data-und-mov="${i}"]`).textContent=it?.unidade||'—'};document.querySelector(`[data-qtd-mov="${i}"]`).onchange=e=>l.quantidade=Number(e.target.value)});document.querySelectorAll('[data-remover-mov]').forEach(b=>b.onclick=()=>{linhas.splice(Number(b.dataset.removerMov),1);desenharItensMov()})}
  function adicionarLinhaMov(){if(linhas.length>=200)return alert('Limite de 200 itens por documento.');linhas.push({itemId:'',quantidade:1,incluir:true});desenharItensMov()}
  adicionarLinhaMov();el('adicionarItemMov').onclick=adicionarLinhaMov;
  el('tipoMov').onchange=e=>{const t=tiposMovimentacaoEstoque.find(x=>x.id===e.target.value);const transf=t?.efeito==='TRANSFERENCIA';el('destinoWrap').classList.toggle('hidden',!transf);el('formMov').elements.destinoId.required=transf;const label=el('localMovLabel');if(label)label.textContent=t?.efeito==='ENTRADA'?'Local de destino da entrada':'Local de origem da saída / transferência'};el('tipoMov').dispatchEvent(new Event('change'));
