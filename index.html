@@ -675,7 +675,7 @@ async function carregarCadastros(){
  const snap=await getDocs(collection(db,"cadastros"));
  const todos=snap.docs.map(d=>({id:d.id,...d.data()}));
  const ativos=todos.filter(x=>x.ativo!==false);
- itens=ativos.filter(x=>x.tipo==="ITEM");
+ itens=ativos.filter(x=>["item","produto"].includes(normalizar(x.tipo)));
  unidades=[...new Set([...unidadesPadrao,...ativos.filter(x=>x.tipo==="UNIDADE").map(x=>x.nome).filter(Boolean)])].sort();
  const personalizadas=ativos.filter(x=>x.tipo==="CRITICIDADE").map(x=>x.nome).filter(Boolean);
  criticidades=[...new Set([...criticidadesPadrao,...personalizadas])];
@@ -1230,20 +1230,38 @@ function desenharItens(){const tbody=el("listaItensTabela");if(!tbody)return;con
  const todos=el('todosItens');if(todos){todos.checked=itens.length>0&&itens.every(i=>itensSelecionados.has(i.id));todos.onchange=()=>{itens.forEach(i=>todos.checked?itensSelecionados.add(i.id):itensSelecionados.delete(i.id));desenharItens()}}atualizar();
 }
 function prefixoItemCadastro(item){
- // normalizar() remove espaços; por isso a classificação usa busca por fragmentos,
- // nunca regex com \b (que falha em nomes como "CALCA LARANJA EXG").
- const texto=normalizar([item?.nome,item?.descricao,item?.categoria,item?.grupo,item?.tipoItem].filter(Boolean).join(" "));
+ // Classifica pelo conjunto de campos textuais do cadastro, sem depender do código antigo.
+ // normalizar() remove acentos, espaços e separadores; por isso usamos includes().
+ const camposTexto=[
+  item?.nome,item?.nomeItem,item?.item,item?.descricao,item?.descricaoItem,
+  item?.itemNome,item?.produto,item?.titulo,item?.grupo,item?.tipoItem,
+  item?.categoria,item?.familia,item?.subcategoria
+ ];
+ const texto=normalizar(camposTexto.filter(Boolean).join(" "));
  const contem=(termos)=>termos.some(t=>texto.includes(normalizar(t)));
- // EPIs e vestuário profissional: a descrição do item prevalece sobre a categoria antiga.
- const termosEPI=["capacete","oculos","protetor","abafador","plug","luva","bota","botina","sapato","calcado","calca","uniforme","camisa","camiseta","jaleco","avental","macacao","tyvek","tryveco","respirador","mascara","cinto de seguranca","talabarte","trava queda","perneira","mangote"];
- // Ferramentas e acessórios: talhadeira/ponteiro devem ser FER, mesmo que estejam cadastrados como EPI/MAT.
- const termosFER=["talhadeira","ponteiro","ferramenta","chave","alicate","marreta","martelo","serrote","furadeira","parafusadeira","esmerilhadeira","lixadeira","trena","nivel","broca","serra","soquete","catraca","torquimetro","jogo de"];
- if(contem(termosEPI))return "EPI";
+ // Vestuário profissional, calçados e equipamentos de proteção individual.
+ const termosEPI=[
+  "capacete","oculos","protetor","abafador","plug","luva","bota","botina",
+  "sapato","calcado","coturno","calca","calça","camisa","camiseta","camisa polo",
+  "polo","uniforme","vestuario","vestimenta","roupa profissional","calção","calcao",
+  "bermuda","blusa","jaqueta","colete refletivo","jaleco","avental","macacao",
+  "tyvek","tryveco","respirador","mascara","cinto de seguranca","talabarte",
+  "trava queda","perneira","mangote","protetor facial","viseira","touca",
+  "creme de protecao","creme protetor","protetor auricular"
+ ];
+ // Ferramentas manuais e acessórios. Esta regra prevalece para ferramentas específicas,
+ // inclusive quando a categoria antiga do cadastro estiver marcada como EPI ou MAT.
+ const termosFER=[
+  "talhadeira","ponteiro","ferramenta","chave","alicate","marreta","martelo",
+  "serrote","furadeira","parafusadeira","esmerilhadeira","lixadeira","trena",
+  "nivel","broca","serra","soquete","catraca","torquimetro","jogo de"
+ ];
  if(contem(termosFER))return "FER";
- const categoria=normalizar(item?.categoria||item||"");
+ if(contem(termosEPI))return "EPI";
+ const categoria=normalizar(item?.categoria||item?.grupo||item||"");
  if(categoria==="epi"||categoria.includes("equipamentodeprotecaoindividual")||categoria.includes("seguranca")||categoria.includes("vestuario")||categoria.includes("uniforme"))return "EPI";
- if(categoria==="fer"||categoria==="ferramentas"||categoria==="ferramenta")return "FER";
- return prefixoCategoriaItemOriginal(item?.categoria||item||"");
+ if(categoria==="fer"||categoria.includes("ferramentas")||categoria.includes("ferramenta"))return "FER";
+ return prefixoCategoriaItemOriginal(item?.categoria||item?.grupo||item||"");
 }
 function prefixoCategoriaItemOriginal(categoria){const n=normalizar(categoria);const mapa={"combustiveiselubrificantes":"LUB","epc":"EPC","epi":"EPI","equipamentos":"EQP","ferramentas":"FER","limpezaeconservacao":"LIM","locacoes":"LOC","materiaisdeconstrucao":"MAT","materiaiseletricos":"MEL","materiaishidraulicos":"MHI","materialdeescritorio":"MES","pecasecomponentes":"PEC","servicos":"SER","tieinformatica":"TI"};return mapa[n]||n.split(/\s+/).filter(Boolean).map(x=>x[0]).join("").slice(0,3).toUpperCase()||"ITE";}
 function prefixoCategoriaItem(categoria,nome=""){return prefixoItemCadastro({categoria,nome});}
@@ -1251,7 +1269,7 @@ function numeroCodigoItem(codigo){const m=String(codigo||"").match(/(\d+)$/);ret
 function gerarCodigoItem(categoria,nome=""){if(!categoria)return "";const prefixo=prefixoCategoriaItem(categoria,nome);let maior=0;itens.forEach(x=>{const p=prefixoItemCadastro(x);const m=String(x.codigo||"").trim().toUpperCase().match(new RegExp(`^${prefixo}[-_ ]?(\\d+)$`));if(p===prefixo&&m)maior=Math.max(maior,Number(m[1]));});let proximo=maior+1,codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;while(itens.some(x=>normalizar(x.codigo)===normalizar(codigo))){proximo++;codigo=`${prefixo}-${String(proximo).padStart(3,"0")}`;}return codigo;}
 async function reorganizarCodigosCatalogo(){
  if(!admin())return alert("Somente ADMIN_MASTER pode reorganizar a codificação do catálogo.");
- const elegiveis=itens.filter(x=>x.tipo==="ITEM");if(!elegiveis.length)return alert("Não há itens para organizar.");
+ const elegiveis=itens.filter(x=>normalizar(x.tipo)==="item"||normalizar(x.tipo)==="produto");if(!elegiveis.length)return alert("Não há itens para organizar.");
  const grupos={EPI:[],FER:[],OUTROS:{}};for(const item of elegiveis){const p=prefixoItemCadastro(item);if(p==="EPI")grupos.EPI.push(item);else if(p==="FER")grupos.FER.push(item);else{const prefixo=prefixoCategoriaItemOriginal(item.categoria);(grupos.OUTROS[prefixo]??=[]).push(item);}}
  const plano=[];for(const grupo of ["EPI","FER"]){grupos[grupo].sort((a,b)=>String(a.nome||"").localeCompare(String(b.nome||""),"pt-BR"));let n=1;for(const item of grupos[grupo])plano.push({item,prefixo:grupo,codigo:`${grupo}-${String(n++).padStart(3,"0")}`,categoria:grupo==="EPI"?"EPI":"Ferramentas"});}
  for(const prefixo of Object.keys(grupos.OUTROS).sort()){const lista=grupos.OUTROS[prefixo].sort((a,b)=>String(a.nome||"").localeCompare(String(b.nome||""),"pt-BR"));let n=1;for(const item of lista)plano.push({item,prefixo,codigo:`${prefixo}-${String(n++).padStart(3,"0")}`,categoria:item.categoria});}
