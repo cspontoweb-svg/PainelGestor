@@ -5,7 +5,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel Gestor</title>
-<!-- Otimização incremental: cache curto de cadastros + leituras paralelas do dashboard. -->
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 
@@ -162,8 +161,8 @@ import {
  getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
- getFirestore,doc,getDoc,collection,addDoc as firestoreAddDoc,getDocs,
- query,where,orderBy,limit,startAfter,Timestamp,getCountFromServer,serverTimestamp,writeBatch as firestoreWriteBatch,updateDoc as firestoreUpdateDoc,runTransaction as firestoreRunTransaction,setDoc as firestoreSetDoc
+ getFirestore,doc,getDoc,collection,addDoc,getDocs,
+ query,where,orderBy,limit,startAfter,Timestamp,getCountFromServer,serverTimestamp,writeBatch,updateDoc,runTransaction,setDoc
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 const diagnosticoLogin=document.getElementById("loginDiagnostic");
@@ -182,49 +181,7 @@ const firebaseConfig={
 
 const app=initializeApp(firebaseConfig);
 const auth=getAuth(app);
-
 const db=getFirestore(app);
-
-/* OTIMIZAÇÃO DE LEITURAS — cache curto do catálogo mestre.
-   O cache é compartilhado entre módulos durante a sessão e invalidado
-   após gravações comuns; não altera dados nem regras do Firestore. */
-let cacheCadastros={dados:null,expira:0,promessa:null};
-function invalidarCacheCadastros(){
- cacheCadastros.dados=null;
- cacheCadastros.expira=0;
- cacheCadastros.promessa=null;
-}
-async function addDoc(...args){
- const r=await firestoreAddDoc(...args);
- invalidarCacheCadastros();
- return r;
-}
-async function updateDoc(...args){
- const r=await firestoreUpdateDoc(...args);
- invalidarCacheCadastros();
- return r;
-}
-async function setDoc(...args){
- const r=await firestoreSetDoc(...args);
- invalidarCacheCadastros();
- return r;
-}
-async function runTransaction(...args){
- const r=await firestoreRunTransaction(...args);
- invalidarCacheCadastros();
- return r;
-}
-function writeBatch(...args){
- const batch=firestoreWriteBatch(...args);
- const commitOriginal=batch.commit.bind(batch);
- batch.commit=async(...commitArgs)=>{
-  const r=await commitOriginal(...commitArgs);
-  invalidarCacheCadastros();
-  return r;
- };
- return batch;
-}
-
 
 const modulos=[
  {id:"dashboard",nome:"Visão geral"},
@@ -713,21 +670,7 @@ async function carregarDashboardDados(){
  const periodo=el('periodoDash')?.value||'30';const dias=Number(periodo);let corte=0,fimPeriodo=Date.now();if(periodo==='custom'){const ini=el('periodoDashInicio')?.value,fim=el('periodoDashFim')?.value;if(ini)corte=new Date(ini+'T00:00:00').getTime();if(fim)fimPeriodo=new Date(fim+'T23:59:59.999').getTime()}else if(periodo==='mes'){const d=new Date();corte=new Date(d.getFullYear(),d.getMonth(),1).getTime()}else if(periodo==='mesAnterior'){const d=new Date();corte=new Date(d.getFullYear(),d.getMonth()-1,1).getTime();fimPeriodo=new Date(d.getFullYear(),d.getMonth(),1).getTime()-1}else if(periodo==='ano'){const d=new Date();corte=new Date(d.getFullYear(),0,1).getTime()}else if(dias)corte=new Date(new Date().setHours(0,0,0,0)-Math.max(0,dias-1)*86400000).getTime();
  const acessiveis=modulos.filter(m=>m.id!=='dashboard'&&m.id!=='cadastros'&&temAcesso(m.id));
  const resultado={modulos:[],todosSla:[],saldos:[],movs:[],periodo:dias};
- const leiturasModulos=await Promise.all(acessiveis.map(async m=>{
-  try{
-   const docs=corte>0?await buscarDocsEntreDatasCriacao(m.id,corte,fimPeriodo):await buscarDocs(m.id);
-   const filtrados=docs.filter(x=>{
-    const d=dataMs(x.criadoEm||x.dataSolicitacao||x.dataPedido||x.dataRecebimento||x.dataDocumento||x.vencimento);
-    return !corte||(!d)||(d>=corte&&d<=fimPeriodo);
-   });
-   return {id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length,originais:docs};
-  }catch(e){return {id:m.id,nome:m.nome,docs:[],total:0,erro:true,originais:[]};}
- }));
- for(const item of leiturasModulos){
-  resultado.todosSla.push(...item.originais.map(x=>({...x,__modulo:item.id})));
-  delete item.originais;
-  resultado.modulos.push(item);
- }
+ for(const m of acessiveis){try{const docs=corte>0?await buscarDocsEntreDatasCriacao(m.id,corte,fimPeriodo):await buscarDocs(m.id);resultado.todosSla.push(...docs.map(x=>({...x,__modulo:m.id})));const filtrados=docs.filter(x=>{const d=dataMs(x.criadoEm||x.dataSolicitacao||x.dataPedido||x.dataRecebimento||x.dataDocumento||x.vencimento);return !corte||(!d)||(d>=corte&&d<=fimPeriodo)});resultado.modulos.push({id:m.id,nome:m.nome,docs:filtrados,total:filtrados.length});}catch(e){resultado.modulos.push({id:m.id,nome:m.nome,docs:[],total:0,erro:true})}}
  if(temAcesso('estoque')){try{resultado.saldos=await buscarDocs('estoque_saldos');resultado.movsCount=await contarDocsEntreDatasCriacao('estoque_movimentacoes',corte,fimPeriodo,periodo==='0')}catch(e){resultado.movsCount=null;}}
  try{resultado.slaConfig=await buscarDocs('sla_config')}catch(e){resultado.slaConfig=[]}
  window.dadosDashboard=resultado;desenharDashboard(resultado);desenharCustosDashboard(resultado);renderConfigSla(resultado.slaConfig);
@@ -793,21 +736,8 @@ function desenharCustosDashboard(d){
 
 /* CADASTROS COMPARTILHADOS */
 async function carregarCadastros(){
- const agora=Date.now();
- let todos=cacheCadastros.dados;
- if(!todos || agora>=cacheCadastros.expira){
-  if(!cacheCadastros.promessa){
-   cacheCadastros.promessa=getDocs(collection(db,"cadastros"))
-    .then(snap=>snap.docs.map(d=>({id:d.id,...d.data()})))
-    .then(dados=>{
-     cacheCadastros.dados=dados;
-     cacheCadastros.expira=Date.now()+12000;
-     return dados;
-    })
-    .finally(()=>{cacheCadastros.promessa=null;});
-  }
-  todos=await cacheCadastros.promessa;
- }
+ const snap=await getDocs(collection(db,"cadastros"));
+ const todos=snap.docs.map(d=>({id:d.id,...d.data()}));
  const ativos=todos.filter(x=>x.ativo!==false);
  itens=ativos.filter(x=>["item","produto"].includes(normalizar(x.tipo)));
  unidades=[...new Set([...unidadesPadrao,...ativos.filter(x=>x.tipo==="UNIDADE").map(x=>x.nome).filter(Boolean)])].sort();
@@ -2007,7 +1937,7 @@ async function renderPaginaInventarios(){
  try{if(inventariosPaginaCache[inventariosPagina])inventariosPaginaDocs=inventariosPaginaCache[inventariosPagina];else{inventariosPaginaDocs=await buscarPaginaCriadoEm('inventarios',inventariosPagina,inventariosCursorStack);inventariosPaginaCache[inventariosPagina]=inventariosPaginaDocs;if(inventariosPagina>0&&!inventariosPaginaDocs.length){inventariosTemProximaPorPagina[inventariosPagina-1]=false;inventariosPagina--;inventariosPaginaDocs=inventariosPaginaCache[inventariosPagina]||[];}else inventariosTemProximaPorPagina[inventariosPagina]=inventariosPaginaDocs.length===FIRESTORE_PAGE_SIZE;}
  const inv=inventariosPaginaDocs;
  area.innerHTML=`<div class="panel"><div class="panel-head"><h3>Inventários semanais</h3><button class="primary" id="novoInv">Abrir inventário</button></div><p class="muted">Registre a contagem física por local. O encerramento compara contagem e saldo do sistema e registra ajuste com justificativa.</p><div class="table-wrap"><table><thead><tr><th>Local</th><th>Data</th><th>Status</th><th>Responsável</th><th>Ação</th></tr></thead><tbody>${inv.length?inv.map(x=>`<tr><td>${escapar(estoqueLocais.find(l=>l.id===x.localId)?.nome||'—')}</td><td>${escapar(x.data||'')}</td><td>${escapar(x.status||'Aberto')}</td><td>${escapar(x.responsavelEmail||'')}</td><td><button class="secondary" data-contar="${escapar(x.id)}">Contar / consultar</button></td></tr>`).join(''):'<tr><td colspan="5" class="empty">Nenhum inventário encontrado nesta página/período.</td></tr>'}</tbody></table></div><div class="toolbar" style="justify-content:flex-end;margin-top:12px"><button type="button" class="secondary" id="invAnterior" ${inventariosPagina===0?'disabled':''}>Anterior</button><span class="muted">Página ${inventariosPagina+1}</span><button type="button" class="secondary" id="invProxima" ${inventariosTemProximaPorPagina[inventariosPagina]===false||inv.length<FIRESTORE_PAGE_SIZE?'disabled':''}>Próxima</button></div><small class="muted">No máximo 5 documentos consultados por página. A ordenação usa criadoEm.</small></div><div id="areaContagem"></div>`;
- el('novoInv').onclick=async()=>{const localId=prompt('Informe o ID do local para abrir inventário:\n'+estoqueLocais.map(l=>l.nome+' = '+l.id).join('\n'));if(!localId)return;if(!estoqueLocais.some(l=>l.id===localId))return alert('ID de local não encontrado.');try{await addDoc(colecao('inventarios'),{localId,data:new Date().toISOString().slice(0,10),status:'ABERTO',responsavelUid:usuario.uid,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});inventariosCursorStack=[];inventariosPagina=0;await renderPaginaInventarios()}catch(e){alert(erro(e))}};
+ el('novoInv').onclick=async()=>{try{const locaisAtuais=(await buscarDocs('almoxarifados')).filter(l=>l.ativo!==false).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-BR'));estoqueLocais=locaisAtuais;if(!locaisAtuais.length)throw new Error('Nenhum local ativo encontrado. Verifique o cadastro de Almoxarifados/Ferramentarias.');const opcoes=locaisAtuais.map(l=>`<option value="${escapar(l.id)}">${escapar(l.nome||'Local sem nome')}</option>`).join('');const area=el('areaEstoque');const modal=document.createElement('div');modal.className='panel';modal.id='seletorNovoInventario';modal.innerHTML=`<h3>Abrir novo inventário</h3><p class="muted">Selecione o local pelo nome. O identificador interno será aplicado automaticamente.</p><form id="formNovoInventario"><label for="localNovoInventario">Local de estoque</label><select id="localNovoInventario" required><option value="">Selecione um local...</option>${opcoes}</select><div class="actions"><button type="submit" class="primary">Criar inventário</button><button type="button" class="secondary" id="cancelarNovoInventario">Cancelar</button></div><div id="msgNovoInventario" class="message"></div></form>`;area.prepend(modal);el('cancelarNovoInventario').onclick=()=>modal.remove();el('formNovoInventario').onsubmit=async ev=>{ev.preventDefault();const localId=el('localNovoInventario').value;const local=locaisAtuais.find(l=>String(l.id)===String(localId));if(!local)return el('msgNovoInventario').textContent='Selecione um local válido na lista.';const btn=ev.currentTarget.querySelector('button[type=submit]');btn.disabled=true;try{await addDoc(colecao('inventarios'),{localId:local.id,localNome:local.nome||'',data:new Date().toISOString().slice(0,10),status:'ABERTO',responsavelUid:usuario.uid,responsavelNome:perfil?.nome||usuario.displayName||usuario.email,responsavelEmail:usuario.email,criadoEm:serverTimestamp()});modal.remove();inventariosCursorStack=[];inventariosPagina=0;inventariosPaginaCache=[];await renderPaginaInventarios()}catch(err){el('msgNovoInventario').textContent=erro(err);btn.disabled=false}}}catch(e){alert(erro(e))}};
  document.querySelectorAll('[data-contar]').forEach(b=>b.onclick=()=>abrirContagem(b.dataset.contar));
  el('invAnterior')?.addEventListener('click',async()=>{if(inventariosPagina>0){inventariosPagina--;await renderPaginaInventarios()}});
  el('invProxima')?.addEventListener('click',async()=>{if(inv.length===FIRESTORE_PAGE_SIZE&&inventariosTemProximaPorPagina[inventariosPagina]!==false){inventariosPagina++;await renderPaginaInventarios()}});
@@ -2015,9 +1945,14 @@ async function renderPaginaInventarios(){
 }
 async function telaInventarios(){inventariosCursorStack=[];inventariosPagina=0;inventariosPaginaDocs=[];inventariosPaginaCache=[];inventariosTemProximaPorPagina=[];await renderPaginaInventarios()}
 async function abrirContagem(inventarioId){
- const invSnap=await getDoc(doc(db,'inventarios',inventarioId));if(!invSnap.exists())return;const inv=invSnap.data();const local=estoqueLocais.find(l=>l.id===inv.localId);const saldosSnap=await getDocs(query(colecao('estoque_saldos'),where('localId','==',inv.localId)));const saldos=saldosSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>Number(x.quantidade||0)!==0);
- const area=el('areaContagem');area.innerHTML=`<div class="panel"><h3>Contagem física — ${escapar(local?.nome||'Local')}</h3><form id="formContagem"><div class="table-wrap"><table><thead><tr><th>Item</th><th>Saldo sistema</th><th>Contagem física</th><th>Justificativa de divergência</th></tr></thead><tbody>${saldos.map(x=>`<tr><td>${escapar(x.itemNome)}</td><td>${Number(x.quantidade||0)}</td><td><input type="number" min="0" step="any" name="q_${x.itemId}" required value="${Number(x.quantidade||0)}" style="min-width:100px"></td><td><input name="j_${x.itemId}" placeholder="Motivo se houver diferença"></td></tr>`).join('')}</tbody></table></div><div class="actions"><button class="primary">Salvar contagem e ajustar diferenças</button></div><p class="muted">O ajuste gera movimentação rastreável. Faça a contagem física antes de salvar.</p></form></div>`;
- el('formContagem').onsubmit=async e=>{e.preventDefault();if(inv.status==='FECHADO')return alert('Inventário já encerrado.');const fd=new FormData(e.currentTarget);try{for(const x of saldos){const contado=Number(fd.get('q_'+x.itemId));const diferenca=contado-Number(x.quantidade||0);const justificativa=String(fd.get('j_'+x.itemId)||'').trim();if(diferenca!==0&&!justificativa)throw new Error('Justifique todas as divergências antes de encerrar.');const saldoRef=doc(db,'estoque_saldos',inv.localId+'_'+x.itemId);const movRef=doc(colecao('estoque_movimentacoes'));await runTransaction(db,async tx=>{const atual=await tx.get(saldoRef);if(!atual.exists())throw new Error('Saldo do item não encontrado.');tx.update(saldoRef,{quantidade:contado,atualizadoEm:serverTimestamp()});tx.set(movRef,{codigo:codigoUnico('MOV-AJ'),tipo:'AJUSTE_INVENTARIO',tipoNome:'Ajuste de inventário',efeito:diferenca>=0?'ENTRADA':'SAIDA',status:'EFETIVADA',inventarioId,itemId:x.itemId,itemCodigo:x.itemCodigo||'',itemNome:x.itemNome,quantidade:Math.abs(diferenca),diferenca,itens:[{itemId:x.itemId,itemCodigo:x.itemCodigo||'',itemNome:x.itemNome,quantidade:Math.abs(diferenca),unidade:x.unidade||'UN'}],quantidadeItens:1,localId:inv.localId,localNome:local?.nome||'',motivo:justificativa||'Contagem sem divergência',responsavelUid:usuario.uid,responsavelNome:perfil?.nome||usuario.displayName||usuario.email,responsavelEmail:usuario.email,criadoEm:serverTimestamp(),dataTexto:new Date().toLocaleString('pt-BR')});});await addDoc(colecao('inventario_itens'),{inventarioId,itemId:x.itemId,itemNome:x.itemNome,saldoSistema:Number(x.quantidade||0),quantidadeContada:contado,diferenca,justificativa,conferidoPor:usuario.uid,conferidoPorEmail:usuario.email,conferidoEm:serverTimestamp()});}await updateDoc(doc(db,'inventarios',inventarioId),{status:'FECHADO',fechadoEm:serverTimestamp(),fechadoPor:usuario.uid,fechadoPorEmail:usuario.email});alert('Inventário encerrado e ajustes registrados.');await mostrarEstoque()}catch(err){alert(erro(err))}};
+ const invSnap=await getDoc(doc(db,'inventarios',inventarioId));if(!invSnap.exists())return;const inv=invSnap.data();const local=estoqueLocais.find(l=>String(l.id)===String(inv.localId));if(!local){alert('O local vinculado a este inventário não foi localizado. Atualize os cadastros de estoque e tente novamente.');return;}
+ const saldosSnap=await getDocs(query(colecao('estoque_saldos'),where('localId','==',inv.localId)));const saldosBanco=saldosSnap.docs.map(d=>({id:d.id,...d.data()}));
+ const mapa=new Map();for(const x of estoqueItens.filter(i=>i.ativo!==false)){mapa.set(String(x.id),{itemId:x.id,itemCodigo:x.codigo||'',itemNome:x.nome||x.descricao||'Item sem descrição',unidade:x.unidade||'UN',quantidade:0})}for(const x of saldosBanco){const id=String(x.itemId||'');const anterior=mapa.get(id)||{itemId:x.itemId,itemCodigo:x.itemCodigo||'',itemNome:x.itemNome||'Item não localizado no catálogo',unidade:x.unidade||'UN',quantidade:0};mapa.set(id,{...anterior,...x,quantidade:Number(x.quantidade||0),itemNome:x.itemNome||anterior.itemNome,itemCodigo:x.itemCodigo||anterior.itemCodigo,unidade:x.unidade||anterior.unidade})}
+ const linhas=[...mapa.values()].sort((a,b)=>String(a.itemNome).localeCompare(String(b.itemNome),'pt-BR'));const area=el('areaContagem');if(inv.status==='FECHADO'){area.innerHTML=`<div class="panel"><h3>Auditoria encerrada — ${escapar(local.nome)}</h3><p>Este inventário foi fechado em ${inv.fechadoEm?.toDate?inv.fechadoEm.toDate().toLocaleString('pt-BR'):'data registrada'}.</p><p><b>Auditor:</b> ${escapar(inv.fechadoPorNome||inv.fechadoPorEmail||'—')}</p><p><b>Identificação:</b> ${escapar(inv.fechadoPorUid||inv.fechadoPor||'—')}</p><p><b>Data de auditoria:</b> ${escapar(inv.dataAuditoriaTexto||'—')}</p><p class="muted">Registro somente para consulta. O inventário encerrado não pode ser alterado.</p></div>`;return;}
+ area.innerHTML=`<div class="panel"><h3>Auditoria de inventário — ${escapar(local.nome)}</h3><p class="muted">Confira todos os itens ativos do catálogo e os saldos existentes neste local. Itens sem saldo também aparecem com quantidade zero.</p><div class="grid"><div><label>Auditor autenticado</label><input value="${escapar(perfil?.nome||usuario.displayName||usuario.email)}" disabled></div><div><label>E-mail / identificação</label><input value="${escapar(usuario.email||'')}" disabled></div><div><label>Data e hora</label><input value="${new Date().toLocaleString('pt-BR')}" disabled></div></div><form id="formContagem"><div class="table-wrap"><table><thead><tr><th>Código</th><th>Item</th><th>Saldo sistema</th><th>Contagem física</th><th>Diferença</th><th>Justificativa</th></tr></thead><tbody>${linhas.map((x,i)=>`<tr data-audit-row="${i}"><td>${escapar(x.itemCodigo||'—')}</td><td>${escapar(x.itemNome)}</td><td>${Number(x.quantidade||0)}</td><td><input type="number" min="0" step="any" name="q_${escapar(x.itemId)}" required value="${Number(x.quantidade||0)}" style="min-width:90px" data-saldo="${Number(x.quantidade||0)}"></td><td class="dif-audit">0</td><td><input name="j_${escapar(x.itemId)}" placeholder="Obrigatória se houver diferença" style="min-width:180px"></td></tr>`).join('')}</tbody></table></div><label>Observação geral da auditoria</label><textarea name="observacaoAuditoria" rows="2" placeholder="Observações gerais (opcional)"></textarea><div class="actions"><button class="primary" type="submit">Concluir auditoria e ajustar saldos</button></div><p class="muted">Ao concluir, o sistema registra diferenças como movimentações, identifica o auditor autenticado e bloqueia novas alterações neste inventário.</p><div id="msgContagem" class="message"></div></form></div>`;
+ area.querySelectorAll('input[type=number][data-saldo]').forEach(inp=>inp.addEventListener('input',()=>{const tr=inp.closest('tr');const d=Number(inp.value||0)-Number(inp.dataset.saldo||0);tr.querySelector('.dif-audit').textContent=(d>0?'+':'')+d.toLocaleString('pt-BR');}));
+ el('formContagem').onsubmit=async e=>{e.preventDefault();if(inv.status==='FECHADO')return alert('Inventário já encerrado.');const fd=new FormData(e.currentTarget);const auditorNome=perfil?.nome||usuario.displayName||usuario.email;const agora=new Date();const observacao=String(fd.get('observacaoAuditoria')||'').trim();const alteracoes=[];for(const x of linhas){const contado=Number(fd.get('q_'+x.itemId));if(!Number.isFinite(contado)||contado<0)throw new Error(`Quantidade inválida para ${x.itemNome}.`);const anterior=Number(x.quantidade||0);const diferenca=contado-anterior;const justificativa=String(fd.get('j_'+x.itemId)||'').trim();if(diferenca!==0&&!justificativa)throw new Error(`Justifique a divergência do item ${x.itemNome}.`);alteracoes.push({x,contado,anterior,diferenca,justificativa});}
+ const divergentes=alteracoes.filter(x=>x.diferenca!==0);if(divergentes.length>150)throw new Error('Este inventário contém mais de 150 ajustes. Divida a auditoria em inventários menores para garantir o limite seguro de gravações do Firestore.');const btn=e.currentTarget.querySelector('button[type=submit]');btn.disabled=true;try{await runTransaction(db,async tx=>{const invRef=doc(db,'inventarios',inventarioId);const invAtual=await tx.get(invRef);if(!invAtual.exists()||invAtual.data().status==='FECHADO')throw new Error('Este inventário já foi encerrado ou não existe.');const refs=divergentes.map(a=>({a,saldoRef:doc(db,'estoque_saldos',inv.localId+'_'+a.x.itemId),movRef:doc(colecao('estoque_movimentacoes')),auditRef:doc(colecao('inventario_itens'))}));const atuais=[];for(const r of refs){const snap=await tx.get(r.saldoRef);atuais.push({r,snap});}for(let i=0;i<atuais.length;i++){const {r,snap}=atuais[i];const atual=snap.exists()?Number(snap.data().quantidade||0):0;if(atual!==r.a.anterior)throw new Error(`O saldo de ${r.a.x.itemNome} mudou durante a auditoria. Reabra a contagem para conferir o valor atualizado.`);tx.set(r.saldoRef,{localId:inv.localId,localNome:local.nome,itemId:r.a.x.itemId,itemCodigo:r.a.x.itemCodigo||'',itemNome:r.a.x.itemNome,unidade:r.a.x.unidade||'UN',quantidade:r.a.contado,atualizadoEm:serverTimestamp(),atualizadoPor:usuario.uid,origemAtualizacao:'INVENTARIO'}, {merge:true});const codigo='MOV-AJ-'+r.movRef.id.slice(0,10).toUpperCase();tx.set(r.movRef,{codigo,tipo:'AJUSTE_INVENTARIO',tipoNome:'Ajuste de inventário',efeito:r.a.diferenca>0?'ENTRADA':'SAIDA',status:'EFETIVADA',inventarioId,itemId:r.a.x.itemId,itemCodigo:r.a.x.itemCodigo||'',itemNome:r.a.x.itemNome,quantidade:Math.abs(r.a.diferenca),diferenca:r.a.diferenca,itens:[{itemId:r.a.x.itemId,itemCodigo:r.a.x.itemCodigo||'',itemNome:r.a.x.itemNome,quantidade:Math.abs(r.a.diferenca),unidade:r.a.x.unidade||'UN'}],quantidadeItens:1,localId:inv.localId,localNome:local.nome,motivo:r.a.justificativa,responsavelUid:usuario.uid,responsavelNome:auditorNome,responsavelEmail:usuario.email,criadoEm:serverTimestamp(),dataTexto:agora.toLocaleString('pt-BR'),auditoria:true});tx.set(r.auditRef,{inventarioId,localId:inv.localId,localNome:local.nome,itemId:r.a.x.itemId,itemCodigo:r.a.x.itemCodigo||'',itemNome:r.a.x.itemNome,saldoSistema:r.a.anterior,quantidadeContada:r.a.contado,diferenca:r.a.diferenca,justificativa:r.a.justificativa,conferidoPor:usuario.uid,conferidoPorNome:auditorNome,conferidoPorEmail:usuario.email,conferidoEm:serverTimestamp()});}tx.update(invRef,{status:'FECHADO',fechadoEm:serverTimestamp(),fechadoPor:usuario.uid,fechadoPorUid:usuario.uid,fechadoPorNome:auditorNome,fechadoPorEmail:usuario.email,dataAuditoriaTexto:agora.toLocaleString('pt-BR'),observacaoAuditoria:observacao,totalItensAuditados:linhas.length,totalDivergencias:divergentes.length,totalAjustes:divergentes.length});});alert(`Auditoria concluída. ${linhas.length} itens conferidos e ${divergentes.length} ajustes registrados.`);inventariosPaginaCache=[];await mostrarEstoque();}catch(err){el('msgContagem').textContent=erro(err);btn.disabled=false;}};
 }
 async function telaRelatorios(){
  const saldos=await buscarDocs('estoque_saldos');
