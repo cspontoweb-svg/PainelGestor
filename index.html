@@ -309,7 +309,7 @@ function normalizar(v){
 function admin(){return perfil?.perfil==="ADMIN_MASTER"}
 function temAcesso(id){
  if(id==="usuarios") return admin();
- if(id==="estoque") return admin() || (Array.isArray(perfil?.modulos) && ["estoque","estoque_leitura","estoque_movimentar","estoque_configurar","estoque_transferir_solicitar","estoque_transferir_aprovar","estoque_transferir_consultar","ferramentas","recebimentos","gestao"].some(x=>perfil.modulos.includes(x)));
+ if(id==="estoque") return admin() || (Array.isArray(perfil?.modulos) && ["estoque","estoque_leitura","estoque_inventariar","estoque_movimentar","estoque_configurar","estoque_transferir_solicitar","estoque_transferir_aprovar","estoque_transferir_consultar","ferramentas","recebimentos","gestao"].some(x=>perfil.modulos.includes(x)));
  return admin()||(Array.isArray(perfil?.modulos)&&perfil.modulos.includes(id));
 }
 function podeMovimentarEstoque(){return admin()||["estoque_movimentar","estoque"].some(x=>perfil?.modulos?.includes(x));}
@@ -447,6 +447,7 @@ const modulosConfiguraveis=[
  {id:"gestao",nome:"Gestão e melhorias"},
  {id:"estoque",nome:"Estoque (legado / acesso amplo)"},
  {id:"estoque_leitura",nome:"Almoxarifado — consultar saldos e histórico"},
+ {id:"estoque_inventariar",nome:"Almoxarifado — realizar contagem e enviar inventários para auditoria"},
  {id:"estoque_movimentar",nome:"Almoxarifado — registrar movimentações"},
  {id:"estoque_configurar",nome:"Almoxarifado — configurar locais e tipos (ADMIN)"},
  {id:"estoque_transferir_solicitar",nome:"Estoque — solicitar transferências entre quaisquer locais"},
@@ -459,7 +460,7 @@ const modulosConfiguraveis=[
 const perfisPadrao=[
  {id:"RESPONSAVEL",nome:"RESPONSAVEL",modulos:["requisicoes","cadastros","recebimentos"]},
  {id:"SOLICITANTE",nome:"SOLICITANTE",modulos:["requisicoes"]},
- {id:"ALMOXARIFE",nome:"ALMOXARIFE",modulos:["estoque_leitura","estoque_movimentar","estoque_transferir_solicitar","estoque_transferir_aprovar","estoque_transferir_consultar","ferramentas"]},
+ {id:"ALMOXARIFE",nome:"ALMOXARIFE",modulos:["estoque_leitura","estoque_inventariar","estoque_movimentar","estoque_transferir_solicitar","estoque_transferir_aprovar","estoque_transferir_consultar","ferramentas"]},
  {id:"APROVADOR",nome:"APROVADOR",modulos:["requisicoes","aprovacoes"]}
 ];
 
